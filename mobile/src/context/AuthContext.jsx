@@ -28,6 +28,12 @@ export function AuthProvider({ children }) {
   const loginSSO = async (idToken, nonce) => save(await api.loginSSO(idToken, nonce));
   const register = (data) => api.register(data);
 
+  // Nouveau jeton (après un changement de mot de passe)
+  const setSession = (newToken) => {
+    localStorage.setItem("token", newToken);
+    setToken(newToken);
+  };
+
   const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
@@ -69,7 +75,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, isAuthenticated, isStaff, unread, setUnread, refreshUnread, login, loginSSO, register, logout, updateUser }}
+      value={{ user, token, isAuthenticated, isStaff, unread, setUnread, refreshUnread, login, loginSSO, register, logout, updateUser, setSession }}
     >
       {children}
     </AuthContext.Provider>

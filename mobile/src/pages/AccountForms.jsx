@@ -30,7 +30,7 @@ export function PasswordInput({ value, onChange, autoComplete = "current-passwor
 export function EditProfilePage() {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
-  const [f, setF] = useState({ nom: user.nom || "", prenom: user.prenom || "", email: user.email || "", telephone: user.telephone || "", filiere: user.filiere || "" });
+  const [f, setF] = useState({ nom: user.nom || "", prenom: user.prenom || "", email: user.email || "", telephone: user.telephone || "", filiere: user.filiere || "", classe: user.classe || "" });
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -59,7 +59,10 @@ export function EditProfilePage() {
         </div>
         <Field label="Email"><input className="field" type="email" value={f.email} onChange={set("email")} required autoComplete="email" /></Field>
         <Field label="Téléphone"><input className="field" type="tel" value={f.telephone} onChange={set("telephone")} autoComplete="tel" placeholder="+225 07 00 00 00 00" /></Field>
-        <Field label="Filière"><input className="field" value={f.filiere} onChange={set("filiere")} placeholder="Ex. Licence 3 Droit privé" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Filière"><input className="field" value={f.filiere} onChange={set("filiere")} placeholder="Ex. Droit privé" /></Field>
+          <Field label="Classe"><input className="field" value={f.classe} onChange={set("classe")} placeholder="Ex. Licence 3" /></Field>
+        </div>
         <Field label="Matricule" hint="Le matricule est modifiable uniquement par la bibliothèque.">
           <input className="field opacity-60" value={user.matricule || ""} disabled />
         </Field>
@@ -70,20 +73,26 @@ export function EditProfilePage() {
 }
 
 export function PasswordPage() {
-  const { user } = useAuth();
+  const { user, updateUser, setSession } = useAuth();
   const navigate = useNavigate();
+  const provisoire = new URLSearchParams(window.location.search).has("provisoire") || user?.must_change_password;
   const [f, setF] = useState({ old: "", next: "", confirm: "" });
   const [saving, setSaving] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
-    if (f.next.length < 6) return toast("Le nouveau mot de passe doit contenir au moins 6 caractères.", "error");
+    if (f.next.length < 8 || !/[A-Za-zÀ-ÿ]/.test(f.next) || !/\d/.test(f.next)) {
+      return toast("Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre.", "error");
+    }
     if (f.next !== f.confirm) return toast("Les deux nouveaux mots de passe ne sont pas identiques.", "error");
     setSaving(true);
     try {
-      await api.updateMember({ id: user.id, nom: user.nom, email: user.email, mot_de_passe: f.next, ancien_mot_de_passe: f.old });
+      const out = await api.updateMember({ id: user.id, nom: user.nom, email: user.email, mot_de_passe: f.next, ancien_mot_de_passe: f.old });
+      // Les autres sessions sont fermées par le serveur ; celle-ci reçoit un nouveau jeton
+      if (out?.token) setSession(out.token);
+      updateUser({ must_change_password: false });
       toast("Mot de passe changé");
-      navigate("/profil");
+      navigate(provisoire ? "/" : "/profil", { replace: true });
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -93,12 +102,17 @@ export function PasswordPage() {
 
   return (
     <div>
-      <ScreenHeader title="Mot de passe" />
+      <ScreenHeader title="Mot de passe" back={!provisoire} />
       <form onSubmit={submit} className="px-4 pb-8 space-y-4">
+        {provisoire && (
+          <p className="p-3.5 rounded-xl bg-brand/10 text-sm">
+            Votre mot de passe actuel est provisoire (votre matricule). Choisissez-en un nouveau pour accéder à la bibliothèque.
+          </p>
+        )}
         <Field label="Mot de passe actuel" hint="Compte importé par la bibliothèque : votre mot de passe initial est votre matricule.">
           <PasswordInput value={f.old} onChange={(e) => setF({ ...f, old: e.target.value })} required />
         </Field>
-        <Field label="Nouveau mot de passe" hint="6 caractères minimum.">
+        <Field label="Nouveau mot de passe" hint="8 caractères minimum, dont une lettre et un chiffre.">
           <PasswordInput value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} autoComplete="new-password" required />
         </Field>
         <Field label="Confirmer le nouveau mot de passe">

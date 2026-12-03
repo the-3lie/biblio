@@ -1,7 +1,7 @@
 // Client de l'API PMB IUA (Node.js + Neon). Partagé à l'identique par l'appli admin et l'appli mobile.
 
 // URL de l'API : variable VITE_API_URL dans .env (ex. https://api.biblio.iua.ci/api)
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || "https://pmb-iua-api.onrender.com/api").replace(/\/$/, "");
 
 // Session expirée / jeton invalide : on nettoie et on renvoie vers la connexion
 function handleUnauthorized(endpoint) {
@@ -34,6 +34,10 @@ async function send(endpoint, options = {}) {
   const data = contentType.includes("application/json") ? await res.json() : await res.text();
 
   if (res.status === 401) handleUnauthorized(endpoint);
+  // Mot de passe provisoire (compte importé) : il faut d'abord choisir son propre mot de passe
+  if (res.status === 403 && data?.code === "MDP_PROVISOIRE" && !window.location.pathname.startsWith("/profil/mot-de-passe")) {
+    window.location.assign("/profil/mot-de-passe?provisoire=1");
+  }
   if (!res.ok) {
     const errorMsg = data && data.error ? data.error : `Erreur ${res.status}: ${res.statusText}`;
     throw new Error(errorMsg);
@@ -90,6 +94,19 @@ export const api = {
 
   // Catalogue & documents
   getDocuments: (params = {}) => request(`catalogue${qs(params)}`),
+  // Recherche paginée : { items, total } (le catalogue compte plusieurs milliers de notices)
+  searchDocuments: async (params = {}) => {
+    const token = localStorage.getItem("token");
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/catalogue${qs(params)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    } catch {
+      throw new Error("Serveur injoignable. Vérifiez votre connexion Internet ou réessayez dans un instant.");
+    }
+    const items = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(items?.error || `Erreur ${res.status}`);
+    return { items: Array.isArray(items) ? items : [], total: Number(res.headers.get("X-Total-Count")) || (items?.length ?? 0) };
+  },
   getDocumentById: (id) => request(`catalogue?id=${id}`),
   createDocument: (data) => request("catalogue", json("POST", data)),
   updateDocument: (data) => request("catalogue", json("PUT", data)),
@@ -130,6 +147,10 @@ export const api = {
 
   // Prolongations
   renewLoan: (loanId) => request("renewals", json("POST", { loan_id: loanId })),
+  // « J'ai déposé le livre » : la bibliothèque confirme ensuite le retour
+  declareReturn: (loanId) => request("loans/declare-return", json("POST", { loan_id: loanId })),
+  // Parcours de chaque livre : demande → en lecture → déposé
+  getSuivi: () => request("suivi"),
 
   // Favoris (de l'utilisateur connecté)
   getFavorites: () => request("favorites"),

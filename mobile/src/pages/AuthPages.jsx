@@ -39,6 +39,11 @@ export function LoginPage() {
     setLoading(true);
     try {
       const u = await login(email.trim(), password);
+      if (u.must_change_password) {
+        toast("Choisissez votre propre mot de passe pour continuer.");
+        navigate("/profil/mot-de-passe?provisoire=1", { replace: true });
+        return;
+      }
       toast(`Bienvenue, ${u.prenom || u.nom}`);
       navigate(safeNext(params.get("suite")), { replace: true });
     } catch (err) {
@@ -102,7 +107,7 @@ export function LoginPage() {
 export function RegisterPage() {
   const { register, login } = useAuth();
   const navigate = useNavigate();
-  const [f, setF] = useState({ prenom: "", nom: "", email: "", telephone: "", filiere: "", matricule: "", mot_de_passe: "" });
+  const [f, setF] = useState({ prenom: "", nom: "", email: "", telephone: "", filiere: "", classe: "", matricule: "", mot_de_passe: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -110,7 +115,9 @@ export function RegisterPage() {
   const submit = async (e) => {
     e.preventDefault();
     setError("");
-    if (f.mot_de_passe.length < 6) return setError("Le mot de passe doit contenir au moins 6 caractères.");
+    if (f.mot_de_passe.length < 8 || !/[A-Za-zÀ-ÿ]/.test(f.mot_de_passe) || !/\d/.test(f.mot_de_passe)) {
+      return setError("Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre.");
+    }
     setLoading(true);
     try {
       await register(f);
@@ -143,9 +150,12 @@ export function RegisterPage() {
         <Field label="Matricule" hint="Facultatif. Laissez vide si vous n'en avez pas : un numéro vous sera attribué.">
           <input className="field" value={f.matricule} onChange={set("matricule")} autoCapitalize="characters" />
         </Field>
-        <Field label="Filière"><input className="field" value={f.filiere} onChange={set("filiere")} placeholder="Ex. Master 1 Finance" /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Filière"><input className="field" value={f.filiere} onChange={set("filiere")} placeholder="Ex. Finance" /></Field>
+          <Field label="Classe"><input className="field" value={f.classe} onChange={set("classe")} placeholder="Ex. Master 1" /></Field>
+        </div>
         <Field label="Téléphone"><input className="field" type="tel" value={f.telephone} onChange={set("telephone")} autoComplete="tel" /></Field>
-        <Field label="Mot de passe" hint="6 caractères minimum.">
+        <Field label="Mot de passe" hint="8 caractères minimum, dont une lettre et un chiffre.">
           <PasswordInput value={f.mot_de_passe} onChange={set("mot_de_passe")} autoComplete="new-password" required />
         </Field>
         <button disabled={loading} className="btn-primary w-full py-3.5">{loading ? "Création…" : "Créer mon compte"}</button>

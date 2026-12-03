@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Search, X, SearchX } from "lucide-react";
 import api from "../services/api";
@@ -13,6 +13,8 @@ export default function CataloguePage() {
   const type = params.get("type") || "Tous";
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [docs, setDocs] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const [categories, setCategories] = useState([]);
   const debounce = useRef();
@@ -21,14 +23,29 @@ export default function CataloguePage() {
     api.getTaxonomies("categories").then((c) => setCategories(c.map((x) => x.nom))).catch(() => {});
   }, []);
 
+  const PAGE = 40;
+  const query = () => ({ q: params.get("q") || "", categorie, type, disponible: onlyAvailable ? 1 : "", limit: PAGE });
   const load = () => {
     setError("");
+    setDocs(null);
     api
-      .getDocuments({ q: params.get("q") || "", categorie, type })
-      .then(setDocs)
+      .searchDocuments(query())
+      .then(({ items, total: n }) => { setDocs(items); setTotal(n); })
       .catch((e) => setError(e.message));
   };
-  useEffect(load, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [params, onlyAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadMore = async () => {
+    setMore(true);
+    try {
+      const { items } = await api.searchDocuments({ ...query(), offset: docs.length });
+      setDocs((d) => [...d, ...items]);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setMore(false);
+    }
+  };
 
   const setParam = (key, value, def) => {
     const next = new URLSearchParams(params);
@@ -43,10 +60,7 @@ export default function CataloguePage() {
     debounce.current = setTimeout(() => setParam("q", v.trim()), 350);
   };
 
-  const shown = useMemo(
-    () => (docs || []).filter((d) => !onlyAvailable || Number(d.copies_disponibles) > 0),
-    [docs, onlyAvailable]
-  );
+  const shown = docs || [];
 
   return (
     <div>
@@ -83,7 +97,7 @@ export default function CataloguePage() {
 
       <div className="px-4">
         <div className="flex items-center justify-between py-3">
-          <p className="text-sm text-muted">{docs ? `${shown.length} résultat${shown.length > 1 ? "s" : ""}` : " "}</p>
+          <p className="text-sm text-muted">{docs ? `${total.toLocaleString("fr-FR")} résultat${total > 1 ? "s" : ""}` : " "}</p>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" checked={onlyAvailable} onChange={(e) => setOnlyAvailable(e.target.checked)} className="w-4 h-4 accent-[rgb(var(--brand))]" />
             Disponibles seulement
@@ -104,6 +118,11 @@ export default function CataloguePage() {
               </li>
             ))}
           </ul>
+        )}
+        {docs && docs.length < total && (
+          <button onClick={loadMore} disabled={more} className="w-full my-4 py-3 rounded-xl border border-line text-sm font-semibold text-brand">
+            {more ? "Chargement…" : `Afficher plus (${docs.length} sur ${total.toLocaleString("fr-FR")})`}
+          </button>
         )}
       </div>
     </div>

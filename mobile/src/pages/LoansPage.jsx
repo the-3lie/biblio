@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { BookMarked, Inbox, Clock, History, RefreshCw } from "lucide-react";
+import { BookMarked, Inbox, Clock, History, RefreshCw, PackageCheck } from "lucide-react";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import BookCover from "../components/BookCover";
-import { Segmented, Loading, Empty, ErrorBox, toast } from "../components/ui";
+import { Segmented, Loading, Empty, ErrorBox, Sheet, toast } from "../components/ui";
+import Parcours from "../components/Parcours";
 import { daysUntil, dueLabel, shortDate, longDate, dateTime } from "../lib/format";
 
 const REQ_STATUS = {
   en_attente: { label: "En attente de validation", tone: "text-ochre" },
-  validee: { label: "Validée, à retirer à l'accueil", tone: "text-ok" },
+  validee: { label: "Validée : livre remis", tone: "text-ok" },
   refusee: { label: "Refusée", tone: "text-late" },
 };
 
@@ -38,14 +39,15 @@ export default function LoansPage() {
   const [rules, setRules] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(null);
+  const [depot, setDepot] = useState(null); // prêt pour lequel le lecteur signale le dépôt
 
   const load = async () => {
     setError("");
     try {
-      const [loans, requests, reservations, settings] = await Promise.all([
-        api.getLoans(), api.getBorrowRequests(), api.getReservations(), api.getSettings(),
+      const [loans, requests, reservations, settings, suivi] = await Promise.all([
+        api.getLoans(), api.getBorrowRequests(), api.getReservations(), api.getSettings(), api.getSuivi().catch(() => []),
       ]);
-      setData({ loans, requests, reservations });
+      setData({ loans, requests, reservations, suivi: Object.fromEntries(suivi.filter((x) => x.loan_id).map((x) => [x.loan_id, x])) });
       setRules(settings);
     } catch (e) {
       setError(e.message);
@@ -84,7 +86,7 @@ export default function LoansPage() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "en-cours", label: "En cours", count: active.length },
+            { value: "en-cours", label: "En lecture", count: active.length },
             { value: "demandes", label: "Demandes", count: pendingReq },
             { value: "reservations", label: "Réservations", count: reservations.length },
             { value: "historique", label: "Historique" },
@@ -107,11 +109,28 @@ export default function LoansPage() {
                 const n = daysUntil(l.date_retour_prevue);
                 const late = l.statut === "en_retard" || n < 0;
                 const canRenew = !late && l.statut === "en_cours" && l.renouvellements_count < maxRenew;
+                const declared = !!l.retour_declare;
+                const suivi = data.suivi[l.id] || { etape: declared ? "depot_signale" : "lecture", date_emprunt: l.date_emprunt, retour_declare: l.retour_declare };
                 return (
                   <Row key={l.id} doc={l}>
-                    <p className={`mt-2 text-sm font-semibold ${late ? "text-late" : n <= 3 ? "text-ochre" : "text-ink"}`}>{dueLabel(l.date_retour_prevue)}</p>
-                    <p className="text-xs text-muted">Retour prévu le {longDate(l.date_retour_prevue)}</p>
-                    {late ? (
+                    {declared ? (
+                      <p className="mt-2 text-sm font-semibold text-brand">Dépôt signalé : la bibliothèque vérifie</p>
+                    ) : (
+                      <>
+                        <p className={`mt-2 text-sm font-semibold ${late ? "text-late" : n <= 3 ? "text-ochre" : "text-ink"}`}>{dueLabel(l.date_retour_prevue)}</p>
+                        <p className="text-xs text-muted">Retour prévu le {longDate(l.date_retour_prevue)}</p>
+                      </>
+                    )}
+                    <Parcours item={suivi} />
+                    {!declared && (
+                      <button
+                        onClick={() => setDepot(l)}
+                        className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-brand/40 text-brand font-semibold text-sm py-2.5 active:bg-brand/10"
+                      >
+                        <PackageCheck size={17} /> J'ai déposé ce livre
+                      </button>
+                    )}
+                    {declared ? null : late ? (
                       <p className="mt-2 text-xs text-late">Rapportez ce livre à l'accueil : les retards bloquent les nouveaux emprunts.</p>
                     ) : (
                       <button
@@ -130,6 +149,25 @@ export default function LoansPage() {
               })}
             </ul>
           ))}
+
+        <Sheet open={!!depot} onClose={() => setDepot(null)} title="Vous avez déposé ce livre ?">
+          {depot && (
+            <div className="space-y-4">
+              <p className="text-sm text-muted">
+                Confirmez uniquement si vous avez remis « <span className="text-ink font-semibold">{depot.titre}</span> » à la bibliothèque.
+                Le bibliothécaire vérifiera puis confirmera le retour : vous serez prévenu dans vos notifications.
+              </p>
+              <button
+                disabled={busy === `x${depot.id}`}
+                onClick={() => act(`x${depot.id}`, () => api.declareReturn(depot.id), "Dépôt signalé. Merci !").then(() => setDepot(null))}
+                className="btn-primary w-full py-3.5"
+              >
+                {busy === `x${depot.id}` ? "Envoi…" : "Oui, j'ai déposé le livre"}
+              </button>
+              <button onClick={() => setDepot(null)} className="w-full py-3 text-sm font-semibold text-muted">Pas encore</button>
+            </div>
+          )}
+        </Sheet>
 
         {tab === "demandes" &&
           (requests.length === 0 ? (
@@ -196,7 +234,7 @@ export default function LoansPage() {
               {past.map((l) => (
                 <Row key={l.id} doc={l}>
                   <p className="mt-2 text-xs text-muted">
-                    Emprunté le {shortDate(l.date_emprunt)}, rendu le {shortDate(l.date_retour_reelle)}
+                    Pris le {dateTime(l.date_emprunt)}, déposé le {dateTime(l.date_retour_reelle)}
                   </p>
                 </Row>
               ))}

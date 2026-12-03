@@ -34,7 +34,7 @@ export default function HomePage() {
   const [categories, setCategories] = useState([]);
 
   useEffect(() => {
-    api.getDocuments().then((d) => setRecent(d.slice(0, 10))).catch(() => setRecent([]));
+    api.getDocuments({ limit: 10 }).then((d) => setRecent(d.slice(0, 10))).catch(() => setRecent([]));
     api.getDashboardStats().then(setStats).catch(() => {});
     api.getTaxonomies("categories").then(setCategories).catch(() => {});
   }, []);

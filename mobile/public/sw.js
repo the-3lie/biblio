@@ -1,5 +1,5 @@
 // Service worker de Biblio IUA : l'appli s'ouvre même sans réseau ; les données (API) ne sont jamais mises en cache.
-const CACHE = "biblio-iua-v2";
+const CACHE = "biblio-iua-v3";
 const SHELL = ["/", "/index.html", "/manifest.json", "/logo-iua.png", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
