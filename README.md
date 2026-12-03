@@ -35,6 +35,16 @@ Le site unique (React + PHP + MySQL) est remplacé par **cinq projets** qui part
 
 ---
 
+## Rôles (version 3)
+
+- **Administrateur (DSI)** : tous les droits.
+- **Bibliothécaire** : tableau de bord, demandes (valider = remettre le livre), retours (confirmer le dépôt signalé par le lecteur), retards, réservations, ajout et modification des livres et mémoires, rapports jour / semaine / mois / année avec export Excel, consultation des référentiels et des paramètres.
+- **Lecteurs** (appli mobile et Android) : suivent chaque livre (Demandé → En lecture → Déposé) et signalent eux-mêmes le dépôt (« J'ai déposé ce livre »), confirmé ensuite par le bibliothécaire.
+
+Les droits sont vérifiés par l'API. Détail et analyse de sécurité : [SECURITE.md](SECURITE.md).
+
+**Mettre à jour une base Neon existante** : coller `mise-a-jour-neon-v3.sql` (généré par `node scripts/generer-maj-neon.mjs` dans `api/`) dans le SQL Editor de Neon.
+
 ## 1. Créer la base Neon (5 minutes)
 
 1. Créez un compte sur <https://neon.tech> puis un projet (région la plus proche : *AWS Europe (Frankfurt)*).
@@ -167,6 +177,3 @@ Les paramètres (`?id=`, `?q=`…) et les réponses JSON sont identiques, ce qui
 - **Réservations simultanées** : verrou pour que deux lecteurs n'obtiennent pas le même rang.
 - **Dates** à l'heure d'Abidjan quelle que soit la région Neon (`APP_TIMEZONE`).
 - Nouveau : un lecteur peut annuler sa propre demande d'emprunt depuis l'appli.
-#   b i b l i o  
- #   b i b l i o  
- 

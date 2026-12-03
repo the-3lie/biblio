@@ -5,8 +5,9 @@ import helmet from "helmet";
 import path from "node:path";
 import { config, assertConfig } from "./config.js";
 import { pool, tx } from "./db.js";
-import { loadUser } from "./auth.js";
+import { loadUser, enforcePasswordChange } from "./auth.js";
 import { errorHandler } from "./errors.js";
+import { rateLimit } from "./rate-limit.js";
 import { runDailyProcessing } from "./circulation.js";
 import authRoutes from "./routes/auth.js";
 import userRoutes from "./routes/users.js";
@@ -14,6 +15,7 @@ import catalogueRoutes from "./routes/catalogue.js";
 import circulationRoutes from "./routes/circulation.js";
 import adminRoutes from "./routes/admin.js";
 import fileRoutes from "./routes/files.js";
+import reportRoutes from "./routes/reports.js";
 
 assertConfig();
 
@@ -26,12 +28,23 @@ app.use(cors({
   origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin)),
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
+  exposedHeaders: ["Content-Disposition", "X-Total-Count"],
   maxAge: 86400,
 }));
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "1mb" }));
 
 const api = express.Router();
-api.use(loadUser);
+const test = process.env.NODE_ENV === "test" || process.env.RATE_LIMIT === "off"; // tests automatisés uniquement
+// Limites par adresse IP (en plus du blocage par compte dans /login)
+const authLimit = rateLimit({ windowMs: 15 * 60_000, max: test ? 10_000 : 200, message: "Trop de tentatives de connexion depuis cette adresse. Réessayez dans 15 minutes." });
+const signupLimit = rateLimit({ windowMs: 60 * 60_000, max: test ? 10_000 : 60, message: "Trop d'inscriptions depuis cette adresse. Réessayez plus tard." });
+const uploadLimit = rateLimit({ windowMs: 15 * 60_000, max: test ? 10_000 : 60 });
+const globalLimit = rateLimit({ windowMs: 60_000, max: test ? 100_000 : 600 });
+api.use(globalLimit);
+api.post(["/login", "/sso"], authLimit);
+api.post("/members", (req, res, next) => (req.headers.authorization ? next() : signupLimit(req, res, next)));
+api.post(["/photo-upload", "/upload-memoire", "/import-lecteurs"], uploadLimit);
+api.use(loadUser, enforcePasswordChange);
 
 api.get("/health", async (_req, res) => {
   try {
@@ -42,7 +55,7 @@ api.get("/health", async (_req, res) => {
   }
 });
 
-api.use(authRoutes, userRoutes, catalogueRoutes, circulationRoutes, adminRoutes, fileRoutes);
+api.use(authRoutes, userRoutes, catalogueRoutes, circulationRoutes, adminRoutes, fileRoutes, reportRoutes);
 
 // Fichiers déposés : jamais exécutés, uniquement images et PDF
 api.use("/uploads", (req, res, next) => {
@@ -54,7 +67,7 @@ api.use("/uploads", (req, res, next) => {
 
 api.use((_req, res) => res.status(404).json({ error: "Route introuvable" }));
 app.use("/api", api);
-app.get("/", (_req, res) => res.json({ name: "PMB IUA API", version: "2.0.0", docs: "/api/health" }));
+app.get("/", (_req, res) => res.json({ name: "PMB IUA API", docs: "/api/health" }));
 app.use(errorHandler);
 
 // ---------------------------------------------------------------- Traitement quotidien intégré (facultatif)

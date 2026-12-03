@@ -69,7 +69,7 @@ async function pickCopy(ex, documentId, userId, copyId = null) {
 }
 
 /** Enregistre un prêt. À appeler dans une transaction. */
-export async function createLoan(ex, req, documentId, userId, copyId = null, days = null) {
+export async function createLoan(ex, req, documentId, userId, copyId = null, days = null, { notify = true } = {}) {
   const reader = await assertCanBorrow(ex, userId);
   const doc = await ex.one("SELECT id, titre FROM documents WHERE id = ?", [documentId]);
   if (!doc) throw new CirculationError("Document introuvable.");
@@ -93,10 +93,12 @@ export async function createLoan(ex, req, documentId, userId, copyId = null, day
     [documentId, userId]
   );
 
-  await ex.run("INSERT INTO notifications (user_id, titre, message, type) VALUES (?, 'Emprunt confirmé', ?, 'emprunt')", [
-    userId,
-    `Votre emprunt de « ${doc.titre} » est enregistré. Date limite de retour : ${frDate(loan.date_retour_prevue)}.`,
-  ]);
+  if (notify) {
+    await ex.run("INSERT INTO notifications (user_id, titre, message, type) VALUES (?, 'Emprunt confirmé', ?, 'emprunt')", [
+      userId,
+      `Votre emprunt de « ${doc.titre} » est enregistré. Date limite de retour : ${frDate(loan.date_retour_prevue)}.`,
+    ]);
+  }
 
   await logActivity(ex, req, `Prêt de « ${doc.titre} » à ${reader.nom} ${reader.prenom || ""}`.trim(), {
     cibleType: "loan",
@@ -156,9 +158,9 @@ export async function returnLoan(ex, req, loanId) {
   }
   await refreshDocumentAvailability(ex, loan.document_id);
 
-  await ex.run("INSERT INTO notifications (user_id, titre, message, type) VALUES (?, 'Retour enregistré', ?, 'emprunt')", [
+  await ex.run("INSERT INTO notifications (user_id, titre, message, type) VALUES (?, 'Dépôt confirmé', ?, 'emprunt')", [
     loan.user_id,
-    `Le retour de « ${loan.titre} » a bien été enregistré. Merci !`,
+    `La bibliothèque a confirmé le dépôt de « ${loan.titre} ». Merci !`,
   ]);
 
   // Lever la suspension automatique si le lecteur n'a plus aucun retard

@@ -40,7 +40,7 @@ export default function LoansManagementPage() {
       const [lData, mData, dData] = await Promise.all([
         api.getLoans(),
         api.getMembers(),
-        api.getDocuments(),
+        api.getDocuments({ disponible: 1, limit: 500 }),
       ]);
 
       setLoans(Array.isArray(lData) ? lData : []);

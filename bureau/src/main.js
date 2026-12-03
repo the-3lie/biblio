@@ -72,8 +72,31 @@ function allowApiCors() {
     headers["Access-Control-Allow-Origin"] = [ORIGIN];
     headers["Access-Control-Allow-Headers"] = ["Content-Type, Authorization"];
     headers["Access-Control-Allow-Methods"] = ["GET, POST, PUT, DELETE, OPTIONS"];
+    headers["Access-Control-Expose-Headers"] = ["Content-Disposition, X-Total-Count"];
     const preflight = details.method === "OPTIONS";
     callback({ responseHeaders: headers, statusLine: preflight ? "HTTP/1.1 204 No Content" : details.statusLine });
+  });
+}
+
+// ---------------------------------------------------------------- Sécurité de la session et téléchargements
+function secureSession() {
+  // Aucune permission sensible (caméra, micro, géolocalisation, notifications système…) n'est accordée à la page
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  // Rapports Excel : enregistrés dans « Téléchargements », puis le dossier s'ouvre sur le fichier
+  session.defaultSession.on("will-download", (_event, item) => {
+    const safe = item.getFilename().replace(/[^A-Za-z0-9_.-]/g, "_") || "rapport.xlsx";
+    const dir = app.getPath("downloads");
+    fs.mkdirSync(dir, { recursive: true });
+    let target = path.join(dir, safe);
+    for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, safe.replace(/(\.[^.]+)?$/, `-${i}$1`));
+    item.setSavePath(target);
+    if (process.env.PMB_DEBUG) console.log("[téléchargement]", target);
+    item.once("done", (_e, state) => {
+      if (state === "completed") shell.showItemInFolder(target);
+      else if (mainWindow) dialog.showMessageBox(mainWindow, { type: "error", message: "Le téléchargement du rapport a échoué.", buttons: ["OK"] });
+    });
   });
 }
 
@@ -291,6 +314,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     registerAppProtocol();
     allowApiCors();
+    secureSession();
     buildMenu();
     if (config.apiUrl) createMainWindow();
     else openServerWindow(true);

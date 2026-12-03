@@ -2,7 +2,7 @@
 import { Router } from "express";
 import { db, tx } from "../db.js";
 import { ah, fail } from "../errors.js";
-import { requireStaff, isStaff } from "../auth.js";
+import { requireAdmin, requirePermission, isStaff } from "../auth.js";
 import { logActivity } from "../logger.js";
 import { refreshDocumentAvailability } from "../circulation.js";
 
@@ -10,6 +10,16 @@ const r = Router();
 const str = (v, def = "") => (v === undefined || v === null ? def : String(v)).trim();
 const int = (v, def) => (v === undefined || v === null || v === "" || Number.isNaN(parseInt(v, 10)) ? def : parseInt(v, 10));
 const TYPES_DOC = ["livre", "memoire", "these", "revue", "cours"];
+// Liens enregistrés : uniquement des fichiers déposés sur ce serveur ou des adresses https
+// (jamais « javascript: » ou « data: », qui permettraient d'exécuter du code dans les applis).
+const safeLink = (v, kinds = "documents|memoires") => {
+  const s = str(v);
+  if (!s) return "";
+  if (new RegExp(`^/uploads/(${kinds})/[A-Za-z0-9_.-]+\\.(pdf|epub|jpg|jpeg|png|webp)$`, "i").test(s)) return s;
+  if (/^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 255) return s;
+  fail("Lien de fichier invalide : utilisez un fichier déposé ou une adresse https.");
+};
+const safeColor = (v) => (/^#[0-9a-f]{6}$/i.test(str(v)) ? str(v) : "#101B33");
 const code = (docId, n) => `IUA-EX-${String(docId).padStart(4, "0")}-${String(n).padStart(2, "0")}`;
 
 // ================================================================ /api/catalogue
@@ -39,9 +49,16 @@ r.get("/catalogue", ah(async (req, res) => {
   }
 
   const q = str(req.query.q), cat = str(req.query.categorie), type = str(req.query.type);
+  // Liste paginée (le catalogue compte plusieurs milliers de notices) : résumé abrégé, total dans X-Total-Count
+  const limit = Math.max(1, Math.min(int(req.query.limit, 200), 500));
+  const offset = Math.max(0, int(req.query.offset, 0));
   let sql = `
-    SELECT d.*, COUNT(c.id) AS total_copies,
-           COUNT(c.id) FILTER (WHERE c.statut = 'disponible') AS copies_disponibles
+    SELECT d.id, d.titre, d.isbn, d.auteur, d.editeur, d.annee, d.langue, d.categorie, d.cote, d.localisation,
+           left(d.resume, 400) AS resume, d.mots_cles, d.disponible, d.couleur, d.couverture_url, d.type_document,
+           d.nb_pages, d.fichier_numerique, d.date_ajout,
+           COUNT(c.id) AS total_copies,
+           COUNT(c.id) FILTER (WHERE c.statut = 'disponible') AS copies_disponibles,
+           COUNT(*) OVER () AS total_count
     FROM documents d LEFT JOIN document_copies c ON d.id = c.document_id
     WHERE 1=1`;
   const params = [];
@@ -52,9 +69,12 @@ r.get("/catalogue", ah(async (req, res) => {
   }
   if (cat && cat !== "Toutes") { sql += " AND d.categorie = ?"; params.push(cat); }
   if (type && type !== "Tous") { sql += " AND d.type_document = ?"; params.push(type); }
-  sql += " GROUP BY d.id ORDER BY d.date_ajout DESC, d.id DESC";
+  if (req.query.disponible === "1") sql += " AND EXISTS (SELECT 1 FROM document_copies x WHERE x.document_id = d.id AND x.statut = 'disponible')";
+  sql += ` GROUP BY d.id ORDER BY d.date_ajout DESC, d.id DESC LIMIT ${limit} OFFSET ${offset}`;
 
   const docs = await db.all(sql, params);
+  res.setHeader("X-Total-Count", String(docs[0]?.total_count ?? 0));
+  for (const d of docs) delete d.total_count;
   // « disponible » reflète au moins un exemplaire disponible
   for (const d of docs) if (d.total_copies > 0) d.disponible = d.copies_disponibles > 0 ? 1 : 0;
   res.json(docs);
@@ -65,23 +85,23 @@ function docFields(d, forUpdate = false) {
     titre: str(d.titre),
     auteur: str(d.auteur),
     categorie: str(d.categorie, forUpdate ? "" : "Informatique"),
-    couleur: d.couleur || "#101B33",
+    couleur: safeColor(d.couleur),
     isbn: str(d.isbn),
     editeur: str(d.editeur),
     annee: int(d.annee, 2024),
-    langue: d.langue || "Français",
+    langue: str(d.langue, "Français").slice(0, 50) || "Français",
     cote: str(d.cote),
     localisation: str(d.localisation, forUpdate ? "" : "Rayon B — Étagère 4"),
     resume: str(d.resume),
     mots_cles: str(d.mots_cles),
     type_document: TYPES_DOC.includes(d.type_document) ? d.type_document : "livre",
     nb_pages: int(d.nb_pages, 250),
-    couverture_url: str(d.couverture_url),
+    couverture_url: safeLink(d.couverture_url, "documents|photos"),
   };
 }
 
 r.post("/catalogue", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "catalogue");
   const f = docFields(req.body || {});
   const nbEx = Math.max(0, Math.min(100, int(req.body?.nb_exemplaires, 2)));
   if (!f.titre || !f.auteur || !f.categorie) fail("Titre, auteur et catégorie sont obligatoires");
@@ -104,23 +124,25 @@ r.post("/catalogue", ah(async (req, res) => {
 }));
 
 r.put("/catalogue", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "catalogue");
   const d = req.body || {};
   const id = int(d.id, null);
   const f = docFields(d, true);
-  const disponible = d.disponible !== undefined ? int(d.disponible, 1) : 1;
   if (!id || !f.titre || !f.auteur || !f.categorie) fail("Champs obligatoires manquants");
-  await db.run(
+  // La disponibilité ne se saisit pas : elle découle de l'état des exemplaires
+  const n = await db.run(
     `UPDATE documents SET titre = ?, auteur = ?, categorie = ?, couleur = ?, isbn = ?, editeur = ?, annee = ?, langue = ?, cote = ?, localisation = ?,
-       resume = ?, mots_cles = ?, type_document = ?, nb_pages = ?, couverture_url = ?, disponible = ? WHERE id = ?`,
-    [f.titre, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue, f.cote, f.localisation, f.resume, f.mots_cles, f.type_document, f.nb_pages, f.couverture_url, disponible ? 1 : 0, id]
+       resume = ?, mots_cles = ?, type_document = ?, nb_pages = ?, couverture_url = ? WHERE id = ?`,
+    [f.titre, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue, f.cote, f.localisation, f.resume, f.mots_cles, f.type_document, f.nb_pages, f.couverture_url, id]
   );
+  if (!n) fail("Document introuvable", 404);
+  await refreshDocumentAvailability(db, id);
   await logActivity(db, req, `Mise à jour de l'ouvrage : "${f.titre}"`, { cibleType: "document", cibleId: id });
   res.json({ success: true });
 }));
 
 r.delete("/catalogue", ah(async (req, res) => {
-  requireStaff(req);
+  requireAdmin(req);
   const id = int(req.query.id, null);
   if (!id) fail("ID manquant");
   const titre = (await db.val("SELECT titre FROM documents WHERE id = ?", [id])) || `ID #${id}`;
@@ -150,7 +172,7 @@ r.get("/copies", ah(async (req, res) => {
 }));
 
 r.post("/copies", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "catalogue");
   const d = req.body || {};
   const documentId = int(d.document_id, 0);
   if (!documentId) fail("ID document manquant");
@@ -172,7 +194,7 @@ r.post("/copies", ah(async (req, res) => {
 }));
 
 r.put("/copies", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "catalogue");
   const d = req.body || {};
   const id = int(d.id, null);
   const etat = d.etat ?? "bon";
@@ -186,6 +208,10 @@ r.put("/copies", ah(async (req, res) => {
   if (cp.statut === "emprunte" && statut !== "emprunte" && statut !== "perdu") {
     fail("Cet exemplaire est prêté : enregistrez son retour depuis la circulation.", 409);
   }
+  // « Emprunté » et « Réservé » ne se posent qu'à travers un prêt ou une réservation
+  if (["emprunte", "reserve"].includes(statut) && statut !== cp.statut) {
+    fail("Ce statut est attribué automatiquement par la circulation (prêt ou réservation).", 409);
+  }
   await db.run("UPDATE document_copies SET etat = ?, statut = ? WHERE id = ?", [etat, statut, id]);
   await refreshDocumentAvailability(db, cp.document_id);
   await logActivity(db, req, `Mise à jour exemplaire ${cp.code_barre} : état=${etat}, statut=${statut}`, { cibleType: "copy", cibleId: id });
@@ -193,7 +219,7 @@ r.put("/copies", ah(async (req, res) => {
 }));
 
 r.delete("/copies", ah(async (req, res) => {
-  requireStaff(req);
+  requireAdmin(req);
   const id = int(req.query.id, null);
   if (!id) fail("ID manquant");
   const cp = await db.one("SELECT code_barre, document_id, statut FROM document_copies WHERE id = ?", [id]);
@@ -227,7 +253,8 @@ r.all("/taxonomies", ah(async (req, res) => {
 
   if (req.method === "GET") return res.json(await db.all(`SELECT * FROM ${type} ORDER BY nom ASC`));
 
-  requireStaff(req);
+  // Le bibliothécaire consulte les référentiels (codes des catégories pour la cote) ; seul l'administrateur les modifie
+  requireAdmin(req);
   const d = req.body || {};
   if (req.method === "POST") {
     const nom = str(d.nom);
@@ -289,42 +316,44 @@ r.get("/digital-resources", ah(async (req, res) => {
 const CYCLES = ["Licence", "Master", "Doctorat", "Recherche"];
 
 r.post("/digital-resources", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "memoires");
   const d = req.body || {};
   const titre = str(d.titre), auteur = str(d.auteur), filiere = str(d.filiere);
   if (!titre || !auteur || !filiere) fail("Titre, auteur et filière sont requis");
+  const fichier = safeLink(d.fichier_path);
   const id = await db.insert(
     `INSERT INTO digital_resources (titre, auteur, directeur_recherche, filiere, cycle, annee_academique, session_soutenance, note_mention, resume, mots_cles, fichier_path, telechargeable, contenu_texte)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [titre, auteur, str(d.directeur_recherche), filiere, CYCLES.includes(d.cycle) ? d.cycle : "Master", d.annee_academique || "2023-2024",
-     d.session_soutenance || "Session de Juillet", d.note_mention || "Très Bien", d.resume || "", d.mots_cles || "",
-     str(d.fichier_path) || null, d.telechargeable !== undefined ? (int(d.telechargeable, 1) ? 1 : 0) : 1, d.contenu_texte || ""]
+    [titre, auteur, str(d.directeur_recherche), filiere, CYCLES.includes(d.cycle) ? d.cycle : "Master", str(d.annee_academique) || "2023-2024",
+     str(d.session_soutenance) || "Session de Juillet", str(d.note_mention) || "Très Bien", str(d.resume), str(d.mots_cles),
+     fichier || null, d.telechargeable !== undefined ? (int(d.telechargeable, 1) ? 1 : 0) : 1, str(d.contenu_texte)]
   );
   await logActivity(db, req, `Ajout d'un nouveau mémoire : "${titre}"`, { cibleType: "digital_resource", cibleId: id });
   res.json({ success: true, id });
 }));
 
 r.put("/digital-resources", ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "memoires");
   const d = req.body || {};
   const id = int(d.id, null);
   if (!id) fail("ID manquant");
-  if (!d.titre || !d.auteur || !d.filiere) fail("Titre, auteur et filière sont requis");
+  if (!str(d.titre) || !str(d.auteur) || !str(d.filiere)) fail("Titre, auteur et filière sont requis");
+  const fichier = safeLink(d.fichier_path);
   await db.run(
     `UPDATE digital_resources SET titre = ?, auteur = ?, directeur_recherche = ?, filiere = ?, cycle = ?, annee_academique = ?, session_soutenance = ?,
        note_mention = ?, resume = ?, mots_cles = ?, telechargeable = ?,
        contenu_texte = COALESCE(?, contenu_texte), fichier_path = COALESCE(NULLIF(?, ''), fichier_path)
      WHERE id = ?`,
-    [d.titre, d.auteur, d.directeur_recherche ?? "", d.filiere, CYCLES.includes(d.cycle) ? d.cycle : "Master", d.annee_academique ?? "",
-     d.session_soutenance ?? "", d.note_mention ?? "", d.resume ?? "", d.mots_cles ?? "", int(d.telechargeable, 1) ? 1 : 0,
-     d.contenu_texte ?? null, d.fichier_path ?? "", id]
+    [str(d.titre), str(d.auteur), str(d.directeur_recherche), str(d.filiere), CYCLES.includes(d.cycle) ? d.cycle : "Master", str(d.annee_academique),
+     str(d.session_soutenance), str(d.note_mention), str(d.resume), str(d.mots_cles), int(d.telechargeable, 1) ? 1 : 0,
+     d.contenu_texte === undefined || d.contenu_texte === null ? null : str(d.contenu_texte), fichier, id]
   );
   await logActivity(db, req, `Modification du mémoire : "${d.titre}"`, { cibleType: "digital_resource", cibleId: id });
   res.json({ success: true });
 }));
 
 r.delete("/digital-resources", ah(async (req, res) => {
-  requireStaff(req);
+  requireAdmin(req);
   const id = int(req.query.id, null);
   if (!id) fail("ID manquant");
   const titre = (await db.val("SELECT titre FROM digital_resources WHERE id = ?", [id])) || `ID #${id}`;

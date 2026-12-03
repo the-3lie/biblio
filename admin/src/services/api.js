@@ -5,7 +5,7 @@ const desktop = typeof window !== "undefined" ? window.pmbDesktop : undefined;
 export const IS_DESKTOP = !!desktop;
 
 // URL de l'API : réglage de l'appli de bureau, sinon variable VITE_API_URL dans .env (ex. https://api.biblio.iua.ci/api)
-export const API_BASE_URL = (desktop?.config?.apiUrl || import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
+export const API_BASE_URL = (desktop?.config?.apiUrl || import.meta.env.VITE_API_URL || "https://pmb-iua-api.onrender.com/api").replace(/\/$/, "");
 
 // Session expirée / jeton invalide : on nettoie et on renvoie vers la connexion
 function handleUnauthorized(endpoint) {
@@ -94,6 +94,20 @@ export const api = {
 
   // Catalogue & documents
   getDocuments: (params = {}) => request(`catalogue${qs(params)}`),
+  // Recherche paginée : { items, total }
+  searchDocuments: async (params = {}) => {
+    const token = localStorage.getItem("token");
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/catalogue${qs(params)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    } catch {
+      throw new Error("Serveur injoignable. Vérifiez votre connexion Internet ou réessayez dans un instant.");
+    }
+    const items = await res.json().catch(() => null);
+    if (res.status === 401) handleUnauthorized("catalogue");
+    if (!res.ok) throw new Error(items?.error || `Erreur ${res.status}`);
+    return { items: Array.isArray(items) ? items : [], total: Number(res.headers.get("X-Total-Count")) || (items?.length ?? 0) };
+  },
   getDocumentById: (id) => request(`catalogue?id=${id}`),
   createDocument: (data) => request("catalogue", json("POST", data)),
   updateDocument: (data) => request("catalogue", json("PUT", data)),
@@ -119,6 +133,32 @@ export const api = {
   getLoans: (params = {}) => request(`loans${qs(params)}`),
   createLoan: (data) => request("loans", json("POST", data)),
   returnLoan: (id) => request("loans", json("PUT", { id })),
+  contestReturn: (id, motif) => request("loans", json("PUT", { id, action: "contester", motif })),
+
+  // Rapports de circulation (jour, semaine, mois, année)
+  getCirculationReport: (params = {}) => request(`reports/circulation${qs(params)}`),
+  // Export Excel : téléchargé avec le jeton de session, puis enregistré par le navigateur / l'appli
+  downloadCirculationReport: async (params = {}) => {
+    const token = localStorage.getItem("token");
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/reports/circulation.xlsx${qs(params)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    } catch {
+      throw new Error("Serveur injoignable. Vérifiez votre connexion Internet.");
+    }
+    if (res.status === 401) handleUnauthorized("reports");
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Erreur ${res.status}`);
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "")?.[1] || "rapport.xlsx";
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    return name;
+  },
 
   // Demandes d'emprunt
   getBorrowRequests: (params = {}) => request(`borrow-requests${qs(params)}`),

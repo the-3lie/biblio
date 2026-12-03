@@ -2,8 +2,10 @@ import React, { useState, useEffect } from "react";
 import { Layers, Plus, Edit, Trash2, X, MapPin, BookOpen, Users, Bookmark } from "lucide-react";
 import api from "../../services/api";
 import { showToast } from "../../components/common/Toast";
+import { useAuth } from "../../context/AuthContext";
 
 export default function TaxonomyPage() {
+  const { isAdmin } = useAuth(); // le bibliothécaire consulte, l'administrateur modifie
   const [currentTab, setCurrentTab] = useState("categories"); // 'categories', 'authors', 'publishers', 'locations'
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -84,18 +86,20 @@ export default function TaxonomyPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-800 dark:text-white">
-            Référentiels & Taxonomies SIGB
+            Référentiels et codes
           </h1>
-          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Gérez dynamiquement les catégories documentaires, les auteurs, les éditeurs et les emplacements de rayonnage.
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-2xl">
+            {isAdmin
+              ? "Catégories (avec leur code), auteurs, éditeurs et emplacements utilisés pour cataloguer les livres."
+              : "Consultez les codes des catégories et les emplacements pour composer la cote des livres. Seul l'administrateur peut les modifier."}
           </p>
         </div>
-        <button
+        {isAdmin && <button
           onClick={() => openModal()}
           className="px-5 py-2.5 rounded-xl bg-sky-brand hover:bg-sky-deep text-white text-xs font-bold uppercase tracking-wider shadow-md flex items-center gap-1.5 transition-all self-start sm:self-auto"
         >
-          <Plus size={16} /> Ajouter ({currentTab})
-        </button>
+          <Plus size={16} /> Ajouter
+        </button>}
       </div>
 
       {/* Tabs */}
@@ -132,7 +136,7 @@ export default function TaxonomyPage() {
             <tr>
               <th className="px-6 py-4">Nom / Intitulé</th>
               <th className="px-6 py-4">Détails / Code</th>
-              <th className="px-6 py-4 text-right">Actions</th>
+              <th className="px-6 py-4 text-right">{isAdmin ? "Actions" : ""}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-navy-700/60 text-gray-600 dark:text-gray-300">
@@ -141,12 +145,14 @@ export default function TaxonomyPage() {
                 <td className="px-6 py-4 font-bold text-navy-800 dark:text-white text-sm">
                   {it.nom}
                 </td>
-                <td className="px-6 py-4 text-gray-500">
-                  {it.code && <span className="font-mono bg-gray-100 dark:bg-navy-700 px-2 py-0.5 rounded mr-2">{it.code}</span>}
-                  {it.description || it.biographie || it.ville || it.salle || "—"}
+                <td className="px-6 py-4 text-gray-500 dark:text-gray-300">
+                  {it.code && <span className="font-mono font-semibold text-navy-900 bg-sky-pale dark:bg-navy-700 dark:text-white px-2 py-0.5 rounded mr-2">{it.code}</span>}
+                  {currentTab === "locations"
+                    ? [it.batiment, it.salle && `salle ${it.salle}`, it.rayon && `rayon ${it.rayon}`, it.etagere && `étagère ${it.etagere}`].filter(Boolean).join(" · ") || "—"
+                    : it.description || it.biographie || it.nationalite || [it.ville, it.pays].filter(Boolean).join(", ") || "—"}
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <div className="flex items-center justify-end gap-2">
+                  {isAdmin && <div className="flex items-center justify-end gap-2">
                     <button
                       onClick={() => openModal(it)}
                       className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 dark:hover:bg-navy-700"
@@ -156,10 +162,11 @@ export default function TaxonomyPage() {
                     <button
                       onClick={() => handleDelete(it.id)}
                       className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-navy-700"
+                      aria-label={`Supprimer ${it.nom}`}
                     >
                       <Trash2 size={16} />
                     </button>
-                  </div>
+                  </div>}
                 </td>
               </tr>
             ))}

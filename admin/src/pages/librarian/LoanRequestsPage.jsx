@@ -4,9 +4,11 @@ import api from "../../services/api";
 import StatusBadge from "../../components/common/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
 import { showToast } from "../../components/common/Toast";
+import { useNotifications } from "../../context/NotificationContext";
 
 export default function LoanRequestsPage() {
   const { user } = useAuth();
+  const { refreshAlerts } = useNotifications();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatut, setFilterStatut] = useState("en_attente"); // 'all', 'en_attente', 'validee', 'refusee'
@@ -34,8 +36,9 @@ export default function LoanRequestsPage() {
     setSubmittingAction(true);
     try {
       await api.approveBorrowRequest(reqId, user.id);
-      showToast("Demande validée avec succès ! L'emprunt a été enregistré.", "success");
+      showToast("Demande validée : le livre est remis au lecteur, l'heure de prise est enregistrée.", "success");
       loadRequests();
+      refreshAlerts();
     } catch (err) {
       showToast(err.message || "Erreur lors de la validation", "error");
     } finally {
@@ -49,10 +52,11 @@ export default function LoanRequestsPage() {
     setSubmittingAction(true);
     try {
       await api.rejectBorrowRequest(rejectModal.id, user.id, rejectReason);
-      showToast("Demande d'emprunt refusée.", "info");
+      showToast("Demande refusée : le lecteur est prévenu.", "info");
       setRejectModal(null);
       setRejectReason("");
       loadRequests();
+      refreshAlerts();
     } catch (err) {
       showToast(err.message || "Erreur lors du refus", "error");
     } finally {
@@ -71,10 +75,10 @@ export default function LoanRequestsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-800 dark:text-white">
-          Demandes d'Emprunt en Ligne
+          Demandes d'emprunt
         </h1>
         <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Validez ou rejetez les demandes de prêt formulées à distance par les lecteurs et étudiants.
+          Quand le lecteur se présente, validez sa demande : le livre lui est remis et l'heure de prise est enregistrée.
         </p>
       </div>
 
@@ -128,7 +132,7 @@ export default function LoanRequestsPage() {
                     <p className="text-[11px] text-gray-400">
                       {req.user_email} • Matricule : {req.user_matricule || "—"}
                     </p>
-                    <p className="text-[10px] text-sky-brand font-medium">{req.user_filiere}</p>
+                    <p className="text-xs text-sky-brand font-medium">{[req.user_filiere, req.user_classe].filter(Boolean).join(" · ")}</p>
                   </td>
                   <td className="px-6 py-4">
                     <p className="font-semibold text-navy-800 dark:text-white">{req.titre}</p>

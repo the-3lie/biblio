@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
 import { pool, db } from "../src/db.js";
 import { config } from "../src/config.js";
 
@@ -31,7 +32,11 @@ try {
 
   // Comptes par défaut (créés seulement s'ils n'existent pas)
   const adminEmail = (process.env.ADMIN_EMAIL || "iuapmb@iua.ci").toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || "iuabibliotheque";
+  // Sans ADMIN_PASSWORD : mot de passe aléatoire affiché une seule fois (jamais de mot de passe connu de tous),
+  // sauf pour la base de démonstration.
+  const demo = process.argv.includes("--demo");
+  const generated = !process.env.ADMIN_PASSWORD && !demo ? crypto.randomBytes(9).toString("base64url") + "7a" : null;
+  const adminPassword = process.env.ADMIN_PASSWORD || generated || "iuabibliotheque";
   const created = await db.run(
     `INSERT INTO users (nom, email, mot_de_passe, role) VALUES ('Administrateur IUA', ?, ?, 'admin')
      ON CONFLICT ((lower(email))) DO NOTHING`,
@@ -39,13 +44,14 @@ try {
   );
   if (created) {
     console.log(`✔ Compte administrateur créé : ${adminEmail}`);
-    if (!process.env.ADMIN_PASSWORD) console.warn("  ⚠ Mot de passe par défaut « iuabibliotheque » : changez-le dès la première connexion.");
+    if (generated) console.log(`  Mot de passe provisoire : ${generated}\n  → Notez-le maintenant (il ne sera plus affiché) et changez-le dans « Comptes du personnel ».`);
+    else if (demo && !process.env.ADMIN_PASSWORD) console.warn("  ⚠ Base de démonstration : mot de passe « iuabibliotheque ». Ne pas utiliser en production.");
   }
 
-  if (process.argv.includes("--demo")) {
+  if (demo) {
     await db.run(
-      `INSERT INTO users (nom, prenom, email, mot_de_passe, role, telephone, matricule, filiere)
-       VALUES ('Kouassi', 'Yao Emmanuel', 'adherent@iua.ci', ?, 'adherent', '+225 07 00 11 22 33', 'IUA-2024-0482', 'Master 2 Génie Logiciel')
+      `INSERT INTO users (nom, prenom, email, mot_de_passe, role, telephone, matricule, filiere, classe)
+       VALUES ('Kouassi', 'Yao Emmanuel', 'adherent@iua.ci', ?, 'adherent', '+225 07 00 11 22 33', 'IUA-2024-0482', 'Génie Logiciel', 'Master 2')
        ON CONFLICT ((lower(email))) DO NOTHING`,
       [await bcrypt.hash("iuabibliotheque", 10)]
     );

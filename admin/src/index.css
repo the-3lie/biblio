@@ -10,8 +10,26 @@ body,
   margin: 0;
 }
 
-* {
+body {
   font-family: "Inter Variable", "Inter", sans-serif;
+  background: #F2F9FF;
+  color: #0B1F44;
+}
+.dark body {
+  background: #07142E;
+  color: #F8FAFC;
+}
+/* Titres : Bricolage Grotesque, la même famille que l'appli des lecteurs */
+h1, h2, h3, .font-display {
+  font-family: "Bricolage Grotesque Variable", "Inter Variable", sans-serif;
+  letter-spacing: -0.01em;
+}
+/* Sur le bleu nuit, le bleu ciel soutenu manque de contraste : on l'éclaircit */
+.dark .text-sky-brand { color: #38BDF8; }
+.dark .text-sky-deep { color: #7DD3FC; }
+:focus-visible {
+  outline: 2px solid #0EA5E9;
+  outline-offset: 2px;
 }
 
 /* Scrollbar MyIUA style */
@@ -20,10 +38,10 @@ body,
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #BCD3E6;
   border-radius: 8px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -40,8 +58,8 @@ body,
 
 /* Sidebar active link animation */
 .sidebar-link-active {
-  background: #eff6ff;
-  color: #2463eb;
+  background: #ffffff;
+  color: #0369a1;
   font-weight: 600;
 }
 
@@ -55,7 +73,7 @@ body,
 
 /* Profile header gradient */
 .profile-hero {
-  background: linear-gradient(135deg, #1e40af 0%, #2563eb 50%, #3b82f6 100%);
+  background: linear-gradient(135deg, #0369a1 0%, #0277b6 50%, #38bdf8 100%);
 }
 
 /* Badge pulse animation */
@@ -130,10 +148,10 @@ body,
 .skeleton {
   position: relative;
   overflow: hidden;
-  background: #e5e7eb;
+  background: #e6f2fc;
 }
 .dark .skeleton {
-  background: #101b33;
+  background: #0f2550;
 }
 .skeleton::after {
   content: "";
@@ -168,7 +186,7 @@ body,
 
 /* Texte en dégradé animé */
 .text-gradient-iua {
-  background: linear-gradient(90deg, #60a5fa, #2463eb, #38bdf8, #60a5fa);
+  background: linear-gradient(90deg, #7dd3fc, #0277b6, #38bdf8, #7dd3fc);
   background-size: 300% 100%;
   -webkit-background-clip: text;
   background-clip: text;

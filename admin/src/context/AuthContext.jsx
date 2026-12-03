@@ -2,6 +2,13 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import api from "../services/api";
 
 const STAFF = ["admin", "bibliothecaire"];
+
+// Droits du bibliothécaire (identiques à ceux vérifiés par l'API, voir api/src/auth.js).
+// L'administrateur (DSI) a tous les droits.
+export const LIBRARIAN_PERMISSIONS = [
+  "tableau_de_bord", "demandes", "retours", "retards", "reservations",
+  "catalogue", "memoires", "referentiels_lecture", "rapports", "parametres_lecture",
+];
 export const MOBILE_APP_URL =
   (typeof window !== "undefined" && window.pmbDesktop?.config?.mobileUrl) || import.meta.env.VITE_MOBILE_URL || "http://localhost:5174";
 
@@ -59,6 +66,16 @@ export function AuthProvider({ children }) {
     }
   };
 
+  // Au démarrage : profil à jour (rôle, droits) ; une session fermée côté serveur renvoie vers la connexion
+  useEffect(() => {
+    if (!token) return;
+    api.getMe().then((me) => {
+      if (!STAFF.includes(me?.role)) return;
+      localStorage.setItem("user", JSON.stringify(me));
+      setUser(me);
+    }).catch(() => {});
+  }, [token]);
+
   const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
@@ -78,6 +95,8 @@ export function AuthProvider({ children }) {
   const isLibrarian = role === "bibliothecaire";
   const isStaff = isAdmin || isLibrarian;
   const isAdherent = role === "adherent";
+  /** Le membre du personnel connecté a-t-il ce droit ? */
+  const can = (permission) => isAdmin || (isLibrarian && LIBRARIAN_PERMISSIONS.includes(permission));
 
   return (
     <AuthContext.Provider
@@ -90,6 +109,7 @@ export function AuthProvider({ children }) {
         isLibrarian,
         isStaff,
         isAdherent,
+        can,
         loading,
         login,
         loginSSO,

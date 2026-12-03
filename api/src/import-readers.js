@@ -1,5 +1,5 @@
 // Import en masse des étudiants (lecteurs) depuis un CSV.
-// Colonnes (séparateur ; ou ,) avec une ligne d'en-tête : nom ; prenom ; matricule ; filiere ; email ; telephone
+// Colonnes (séparateur ; ou ,) avec une ligne d'en-tête : nom ; prenom ; matricule ; filiere ; email ; telephone ; classe
 // Nouveau compte : rôle « adherent », mot de passe initial = matricule.
 // Compte existant (même matricule ou email) : mis à jour sans toucher au mot de passe ; le personnel n'est jamais modifié.
 import bcrypt from "bcryptjs";
@@ -48,7 +48,7 @@ export async function importReadersCsv(ex, req, buffer) {
     const line = i + 2;
     const cells = rows[i].map((v) => String(v ?? "").trim());
     if (!cells.some(Boolean)) continue;
-    const [nom = "", prenom = "", matricule = "", filiere = "", emailRaw = "", telephone = ""] = cells;
+    const [nom = "", prenom = "", matricule = "", filiere = "", emailRaw = "", telephone = "", classe = ""] = cells;
     if (!nom || !matricule) { errors.push(`Ligne ${line} : nom et matricule obligatoires.`); continue; }
     const email = (emailRaw || `${matricule.replace(/[^a-z0-9]/gi, "")}@iua.ci`).toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { errors.push(`Ligne ${line} : email invalide (${email}).`); continue; }
@@ -56,13 +56,14 @@ export async function importReadersCsv(ex, req, buffer) {
     const existing = await ex.one("SELECT id, role FROM users WHERE (matricule = ? AND matricule <> '') OR lower(email) = ? LIMIT 1", [matricule, email]);
     if (existing) {
       if (!["adherent", "visiteur"].includes(existing.role)) { skipped++; continue; }
-      await ex.run("UPDATE users SET nom = ?, prenom = ?, filiere = ?, telephone = ? WHERE id = ?", [nom, prenom, filiere, telephone, existing.id]);
+      await ex.run("UPDATE users SET nom = ?, prenom = ?, filiere = ?, telephone = ?, classe = COALESCE(NULLIF(?, ''), classe) WHERE id = ?", [nom, prenom, filiere, telephone, classe, existing.id]);
       updated++;
     } else {
       await ex.run(
-        `INSERT INTO users (nom, prenom, email, mot_de_passe, matricule, filiere, telephone, role, statut)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'adherent', 'actif')`,
-        [nom, prenom, email, await bcrypt.hash(matricule, 10), matricule, filiere, telephone]
+        // Mot de passe initial = matricule, PROVISOIRE : le lecteur doit le changer à sa première connexion
+        `INSERT INTO users (nom, prenom, email, mot_de_passe, matricule, filiere, classe, telephone, role, statut, mdp_provisoire)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'adherent', 'actif', 1)`,
+        [nom, prenom, email, await bcrypt.hash(matricule, 10), matricule, filiere, classe, telephone]
       );
       created++;
     }

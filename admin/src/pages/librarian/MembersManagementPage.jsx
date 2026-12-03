@@ -41,7 +41,8 @@ export default function MembersManagementPage() {
     mot_de_passe: "",
     telephone: "",
     matricule: "",
-    filiere: "Informatique & Génie Logiciel",
+    filiere: "",
+    classe: "",
     role: "visiteur",
     statut: "actif",
   });
@@ -72,21 +73,27 @@ export default function MembersManagementPage() {
         mot_de_passe: "",
         telephone: m.telephone || "",
         matricule: m.matricule || "",
-        filiere: m.filiere || "Informatique & Génie Logiciel",
+        filiere: m.filiere || "",
+        classe: m.classe || "",
         role: m.role || "visiteur",
         statut: m.statut || "actif",
       });
     } else {
-      const randNum = Math.floor(1000 + Math.random() * 9000);
+      // Mot de passe initial aléatoire (générateur cryptographique), à transmettre au lecteur
+      const rnd = crypto.getRandomValues(new Uint32Array(3));
+      const randNum = 1000 + (rnd[0] % 9000);
+      const alphabet = "abcdefghjkmnpqrstuvwxyz";
+      const pwd = Array.from(rnd.slice(1)).map((n) => alphabet[n % alphabet.length] + alphabet[(n >> 8) % alphabet.length] + alphabet[(n >> 16) % alphabet.length]).join("") + (rnd[0] % 90 + 10);
       setFormData({
         id: null,
         nom: "",
         prenom: "",
         email: "",
-        mot_de_passe: "iua" + randNum,
+        mot_de_passe: pwd,
         telephone: "",
         matricule: "VIS-" + new Date().getFullYear() + "-" + randNum,
-        filiere: "Informatique & Génie Logiciel",
+        filiere: "",
+        classe: "",
         role: "visiteur",
         statut: "actif",
       });
@@ -187,7 +194,7 @@ export default function MembersManagementPage() {
 
         <div className="flex flex-wrap gap-2 self-start sm:self-auto">
           <label
-            title="CSV avec en-tête : nom;prenom;matricule;filiere;email;telephone — mot de passe initial = matricule"
+            title="CSV avec en-tête : nom;prenom;matricule;filiere;email;telephone;classe — mot de passe initial provisoire = matricule (à changer à la première connexion)"
             className="px-5 py-2.5 rounded-xl border border-gray-300 dark:border-navy-600 text-navy-800 dark:text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer hover:bg-gray-50 dark:hover:bg-navy-700 transition-all"
           >
             <FileText size={16} /> Importer CSV
@@ -319,11 +326,11 @@ export default function MembersManagementPage() {
                     </span>
                   </td>
                   <td className="px-6 py-4 font-mono font-bold text-navy-800 dark:text-white">
-                    {m.matricule || "VIS-2024-XXXX"}
+                    {m.matricule || "—"}
                   </td>
                   <td className="px-6 py-4">
                     <span className="px-2.5 py-1 rounded-full bg-gray-100 dark:bg-navy-700 text-gray-700 dark:text-gray-300 font-medium text-[11px]">
-                      {m.filiere || "Génie Logiciel"}
+                      {[m.filiere, m.classe].filter(Boolean).join(" · ") || "—"}
                     </span>
                   </td>
                   <td className="px-6 py-4">
@@ -496,15 +503,29 @@ export default function MembersManagementPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-semibold mb-1 text-navy-800 dark:text-gray-200">Filière / Organisme d'origine</label>
-                <input
-                  type="text"
-                  value={formData.filiere}
-                  onChange={(e) => setFormData({ ...formData, filiere: e.target.value })}
-                  placeholder="Informatique & Génie Logiciel"
-                  className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="m-filiere" className="block font-semibold mb-1 text-navy-800 dark:text-gray-200">Filière / organisme d'origine</label>
+                  <input
+                    id="m-filiere"
+                    type="text"
+                    value={formData.filiere}
+                    onChange={(e) => setFormData({ ...formData, filiere: e.target.value })}
+                    placeholder="Ex. : Droit des affaires"
+                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="m-classe" className="block font-semibold mb-1 text-navy-800 dark:text-gray-200">Classe</label>
+                  <input
+                    id="m-classe"
+                    type="text"
+                    value={formData.classe}
+                    onChange={(e) => setFormData({ ...formData, classe: e.target.value })}
+                    placeholder="Ex. : Licence 2"
+                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
+                  />
+                </div>
               </div>
 
               <div>

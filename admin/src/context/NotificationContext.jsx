@@ -14,9 +14,11 @@ export function NotificationProvider({ children }) {
     reservations_actives: 0,
     emprunts_en_cours: 0,
     nouvelles_demandes: 0,
+    depots_signales: 0,
     last_events: [],
   });
   const [prevDemandes, setPrevDemandes] = useState(null);
+  const [prevDepots, setPrevDepots] = useState(null);
 
   const fetchAlerts = useCallback(async () => {
     if (!isStaff || !isAuthenticated) return;
@@ -28,15 +30,20 @@ export function NotificationProvider({ children }) {
       if (prevDemandes !== null && data.demandes_en_attente > prevDemandes) {
         const diff = data.demandes_en_attente - prevDemandes;
         showToast(
-          `📥 ${diff} nouvelle${diff > 1 ? "s" : ""} demande${diff > 1 ? "s" : ""} d'emprunt en attente !`,
+          `${diff} nouvelle${diff > 1 ? "s" : ""} demande${diff > 1 ? "s" : ""} d'emprunt à traiter.`,
           "info"
         );
       }
       setPrevDemandes(data.demandes_en_attente);
+      if (prevDepots !== null && data.depots_signales > prevDepots) {
+        const diff = data.depots_signales - prevDepots;
+        showToast(`${diff} lecteur${diff > 1 ? "s ont" : " a"} signalé un dépôt de livre : à confirmer dans « Retours ».`, "info");
+      }
+      setPrevDepots(data.depots_signales);
     } catch (e) {
       // Silencieux — le polling doit être robuste
     }
-  }, [isStaff, isAuthenticated, prevDemandes]);
+  }, [isStaff, isAuthenticated, prevDemandes, prevDepots]);
 
   // Polling toutes les 30 secondes pour le staff uniquement
   usePolling(fetchAlerts, 30000, isStaff && isAuthenticated);

@@ -5,40 +5,56 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Palette MyIUA — bleu royal institutionnel
-        iua: {
-          blue: "#2463EB",       // bleu principal (boutons actifs, liens)
-          "blue-dark": "#1D4ED8", // bleu foncé (hover)
-          "blue-light": "#EFF6FF", // fond léger bleu
-          "blue-mid": "#DBEAFE",  // fond médium bleu (badges)
-          sidebar: "#FFFFFF",    // sidebar blanche
-          "sidebar-active": "#EFF6FF", // item actif sidebar
-          label: "#6B7280",      // labels gris
-          border: "#E5E7EB",     // bordures légères
-          bg: "#F9FAFB",         // fond principal
-          text: "#111827",       // texte principal
-          muted: "#6B7280",      // texte secondaire
-          orange: "#F97316",     // badge orange (AFFECTÉ)
-          green: "#16A34A",      // succès/vert
-          red: "#DC2626",        // erreur/retard
-          amber: "#D97706",      // avertissement
-        },
-        // Conserver les anciens pour la compat des composants publics
+        // Charte IUA : clair = bleu ciel & blanc, sombre = bleu nuit & blanc.
+        // Contrastes vérifiés (WCAG AA) : sky-brand sur blanc 4,9:1 ; texte navy sur bleu ciel 14:1.
         navy: {
-          950: "#050d1f",
-          900: "#0b1324",
-          800: "#101B33",
-          700: "#1B2C4E",
-          600: "#2A3C60",
+          950: "#050F24",
+          900: "#0A1A3A", // bleu nuit : surfaces du thème sombre
+          800: "#0F2550",
+          700: "#1A3768",
+          600: "#2A4A80",
         },
         sky: {
-          brand: "#2463EB",
-          deep: "#1D4ED8",
-          pale: "#EFF6FF",
+          brand: "#0277B6", // bleu ciel soutenu : boutons, liens, élément actif
+          deep: "#0369A1",
+          pale: "#E6F4FD",
+          light: "#38BDF8", // accent du thème sombre
+          wash: "#F2F9FF", // fond de page du thème clair
+        },
+        // Gris légèrement teintés de bleu ciel pour un thème clair cohérent
+        gray: {
+          50: "#F2F9FF",
+          100: "#E6F2FC",
+          200: "#D7E8F5",
+          300: "#BCD3E6",
+          400: "#7C93AB",
+          500: "#5B6B82",
+          600: "#475569",
+          700: "#334155",
+          800: "#1E293B",
+          900: "#0B1F44",
+        },
+        blue: {
+          50: "#E6F4FD",
+          100: "#CCE9FA",
+          200: "#99D3F5",
+          500: "#0EA5E9",
+          600: "#0277B6",
+          700: "#0369A1",
+          800: "#075985",
+        },
+        iua: {
+          blue: "#0277B6",
+          "blue-dark": "#0369A1",
+          "blue-light": "#E6F4FD",
+          "blue-mid": "#CCE9FA",
+          green: "#15803D",
+          red: "#DC2626",
+          amber: "#B45309",
         },
       },
       fontFamily: {
-        display: ["\"Inter Variable\"", "Inter", "sans-serif"],
+        display: ["\"Bricolage Grotesque Variable\"", "\"Inter Variable\"", "sans-serif"],
         body: ["\"Inter Variable\"", "Inter", "sans-serif"],
       },
       borderRadius: {
@@ -49,7 +65,7 @@ export default {
       boxShadow: {
         "card": "0 1px 3px 0 rgba(0,0,0,0.08), 0 1px 2px -1px rgba(0,0,0,0.06)",
         "card-md": "0 4px 12px 0 rgba(0,0,0,0.08)",
-        "glow": "0 10px 40px -10px rgba(36,99,235,0.55)",
+        "glow": "0 10px 40px -10px rgba(2,119,182,0.5)",
         "lift": "0 20px 40px -18px rgba(16,27,51,0.35)",
       },
       transitionTimingFunction: {

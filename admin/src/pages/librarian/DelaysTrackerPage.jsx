@@ -3,8 +3,10 @@ import { AlertTriangle, Bell, Mail, Phone, RotateCcw, CheckCircle2, Search, User
 import api from "../../services/api";
 import StatusBadge from "../../components/common/StatusBadge";
 import { showToast } from "../../components/common/Toast";
+import { useAuth } from "../../context/AuthContext";
 
 export default function DelaysTrackerPage() {
+  const { isAdmin } = useAuth();
   const [delayedLoans, setDelayedLoans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -16,18 +18,9 @@ export default function DelaysTrackerPage() {
   const loadDelays = async () => {
     setLoading(true);
     try {
-      const data = await api.getLoans();
-      if (Array.isArray(data)) {
-        // Filtrer les emprunts en retard
-        const now = new Date();
-        const late = data.filter((l) => {
-          return (
-            l.statut === "en_retard" ||
-            (l.statut === "en_cours" && new Date(l.date_retour_prevue) < now)
-          );
-        });
-        setDelayedLoans(late);
-      }
+      // Le serveur passe en « en_retard » les prêts échus à chaque lecture
+      const data = await api.getLoans({ statut: "en_retard" });
+      if (Array.isArray(data)) setDelayedLoans(data);
     } catch (e) {
       showToast("Erreur lors de la récupération des retards", "error");
     } finally {
@@ -208,8 +201,8 @@ export default function DelaysTrackerPage() {
                         <Bell size={13} /> Relancer
                       </button>
 
-                      {/* Bouton pour bloquer ou débloquer le compte de l'adhérent */}
-                      <button
+                      {/* Bloquer / débloquer un compte : réservé à l'administrateur */}
+                      {isAdmin && <button
                         onClick={() => handleToggleBlockUser(l)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all shadow-sm ${
                           l.user_statut === "suspendu"
@@ -219,7 +212,7 @@ export default function DelaysTrackerPage() {
                         title={l.user_statut === "suspendu" ? "Débloquer le compte de cet adhérent" : "Bloquer / Suspendre le compte de cet adhérent"}
                       >
                         <UserX size={13} /> {l.user_statut === "suspendu" ? "Débloquer" : "Bloquer le compte"}
-                      </button>
+                      </button>}
 
                       <button
                         onClick={() => handleReturn(l.id)}

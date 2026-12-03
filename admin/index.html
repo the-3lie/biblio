@@ -5,7 +5,12 @@
     <link rel="icon" type="image/png" href="/logo-iua.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>PMB IUA — Administration</title>
+    <!-- Politique de sécurité du contenu : seul le code de l'application peut s'exécuter -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' https: http:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self' https://login.microsoftonline.com" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="theme-color" content="#0A1A3A" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#E6F4FD" media="(prefers-color-scheme: light)" />
+    <title>Bibliothèque IUA — Administration</title>
   </head>
   <body>
     <div id="root"></div>

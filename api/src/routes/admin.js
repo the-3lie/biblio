@@ -24,16 +24,26 @@ r.get("/dashboard-stats", ah(async (req, res) => {
            (SELECT COUNT(*) FROM loans WHERE statut = 'en_retard' OR (statut = 'en_cours' AND date_retour_prevue < app_now())) AS retards,
            (SELECT COUNT(*) FROM reservations WHERE statut IN ('en_attente','disponible')) AS reservations_actives,
            (SELECT COUNT(*) FROM borrow_requests WHERE statut = 'en_attente') AS demandes_en_attente,
-           (SELECT COUNT(*) FROM users WHERE role IN ('adherent','visiteur') AND date_creation >= app_now() - interval '30 days') AS nouveaux_adherents`);
+           (SELECT COUNT(*) FROM users WHERE role IN ('adherent','visiteur') AND date_creation >= app_now() - interval '30 days') AS nouveaux_adherents,
+           (SELECT COUNT(*) FROM loans WHERE statut IN ('en_cours','en_retard') AND retour_declare IS NOT NULL) AS depots_signales,
+           (SELECT COUNT(*) FROM loans WHERE date_emprunt::date = app_now()::date) AS prets_du_jour,
+           (SELECT COUNT(*) FROM loans WHERE date_retour_reelle::date = app_now()::date) AS retours_du_jour`);
 
-  const [top_documents, categories_stats, filieres_stats, heures_affluence] = await Promise.all([
+  const [top_documents, categories_stats, filieres_stats, heures_affluence, mouvements, reservations_pretes] = await Promise.all([
     db.all(`SELECT d.id, d.titre, d.auteur, d.categorie, d.couleur, COUNT(l.id) AS nb_prets
             FROM documents d LEFT JOIN loans l ON d.id = l.document_id
             GROUP BY d.id ORDER BY nb_prets DESC, d.date_ajout DESC LIMIT 5`),
-    db.all("SELECT categorie, COUNT(*) AS count FROM documents GROUP BY categorie ORDER BY count DESC"),
+    db.all("SELECT categorie, COUNT(*) AS count FROM documents GROUP BY categorie ORDER BY count DESC LIMIT 12"),
     db.all(`SELECT u.filiere, COUNT(l.id) AS total_emprunts FROM users u JOIN loans l ON u.id = l.user_id
             WHERE u.filiere IS NOT NULL AND u.filiere <> '' GROUP BY u.filiere ORDER BY total_emprunts DESC`),
-    db.all("SELECT EXTRACT(HOUR FROM date)::int AS heure, COUNT(*) AS trafic FROM activity_logs GROUP BY 1 ORDER BY 1"),
+    db.all("SELECT EXTRACT(HOUR FROM date)::int AS heure, COUNT(*) AS trafic FROM activity_logs WHERE date > app_now() - interval '90 days' GROUP BY 1 ORDER BY 1"),
+    // Prises et dépôts des 6 derniers mois
+    db.all(`SELECT to_char(m, 'YYYY-MM') AS mois,
+                   (SELECT COUNT(*) FROM loans WHERE date_trunc('month', date_emprunt) = m) AS prises,
+                   (SELECT COUNT(*) FROM loans WHERE date_trunc('month', date_retour_reelle) = m) AS depots
+            FROM generate_series(date_trunc('month', app_now()) - interval '5 months', date_trunc('month', app_now()), interval '1 month') AS m
+            ORDER BY m`),
+    db.val("SELECT COUNT(*) FROM reservations WHERE statut = 'disponible'"),
   ]);
 
   res.json({
@@ -44,6 +54,8 @@ r.get("/dashboard-stats", ah(async (req, res) => {
     categories_stats,
     filieres_stats,
     heures_affluence,
+    mouvements,
+    reservations_pretes,
   });
 }));
 
@@ -55,7 +67,8 @@ r.get("/realtime-alerts", ah(async (req, res) => {
            (SELECT COUNT(*) FROM loans WHERE statut = 'en_retard' OR (statut = 'en_cours' AND date_retour_prevue < app_now())) AS retards_critiques,
            (SELECT COUNT(*) FROM reservations WHERE statut IN ('en_attente','disponible')) AS reservations_actives,
            (SELECT COUNT(*) FROM loans WHERE statut = 'en_cours' AND date_retour_prevue >= app_now()) AS emprunts_en_cours,
-           (SELECT COUNT(*) FROM borrow_requests WHERE statut = 'en_attente' AND date_demande >= app_now() - interval '2 hours') AS nouvelles_demandes`);
+           (SELECT COUNT(*) FROM borrow_requests WHERE statut = 'en_attente' AND date_demande >= app_now() - interval '2 hours') AS nouvelles_demandes,
+           (SELECT COUNT(*) FROM loans WHERE statut IN ('en_cours','en_retard') AND retour_declare IS NOT NULL) AS depots_signales`);
   const last_events = await db.all(`
     SELECT * FROM (
       SELECT 'demande' AS type, r.id, u.nom AS user_nom, u.prenom AS user_prenom, d.titre, r.date_demande AS date_event, r.statut
@@ -65,6 +78,14 @@ r.get("/realtime-alerts", ah(async (req, res) => {
       SELECT 'emprunt' AS type, l.id, u.nom, u.prenom, d.titre, l.date_emprunt, l.statut
       FROM loans l JOIN users u ON l.user_id = u.id JOIN documents d ON l.document_id = d.id
       WHERE l.date_emprunt >= app_now() - interval '24 hours'
+      UNION ALL
+      SELECT 'depot' AS type, l.id, u.nom, u.prenom, d.titre, l.retour_declare, l.statut
+      FROM loans l JOIN users u ON l.user_id = u.id JOIN documents d ON l.document_id = d.id
+      WHERE l.retour_declare >= app_now() - interval '24 hours'
+      UNION ALL
+      SELECT 'retour' AS type, l.id, u.nom, u.prenom, d.titre, l.date_retour_reelle, l.statut
+      FROM loans l JOIN users u ON l.user_id = u.id JOIN documents d ON l.document_id = d.id
+      WHERE l.date_retour_reelle >= app_now() - interval '24 hours'
     ) ev ORDER BY date_event DESC LIMIT 8`);
   res.json({ ...c, last_events, timestamp: new Date().toISOString() });
 }));
@@ -154,8 +175,9 @@ r.get("/activity-logs", ah(async (req, res) => {
 r.post("/activity-logs", ah(async (req, res) => {
   requireAuth(req);
   const d = req.body || {};
-  const action = String(d.action ?? "").trim();
+  const action = String(d.action ?? "").trim().slice(0, 255);
   if (!action) fail("Action obligatoire");
+  if (d.details !== undefined && JSON.stringify(d.details).length > 2000) fail("Détails trop longs");
   const ok = await logActivity(db, req, action, { cibleType: d.cible_type ?? null, cibleId: Number(d.cible_id) || null, details: d.details ?? null });
   res.json({ success: ok });
 }));

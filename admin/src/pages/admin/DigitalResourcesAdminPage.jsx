@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { GraduationCap, Plus, Search, Edit, Trash2, Download, Eye, X, Award, FileText } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import { showToast } from "../../components/common/Toast";
 
 export default function DigitalResourcesAdminPage() {
+  const { isAdmin } = useAuth(); // suppression réservée à l'administrateur
   const [theses, setTheses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -153,12 +155,15 @@ export default function DigitalResourcesAdminPage() {
                       >
                         <Edit size={16} />
                       </button>
-                      <button
-                        onClick={() => handleDelete(t.id)}
-                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-navy-700"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => handleDelete(t.id)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-navy-700"
+                          aria-label={`Supprimer ${t.titre}`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

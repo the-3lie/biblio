@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { db, tx } from "../db.js";
 import { config } from "../config.js";
 import { ah, fail } from "../errors.js";
-import { requireAuth, requireStaff, isStaff } from "../auth.js";
+import { requireAuth, requireAdmin, requirePermission, isAdmin } from "../auth.js";
 import { logActivity } from "../logger.js";
 import { importReadersCsv } from "../import-readers.js";
 
@@ -25,7 +25,7 @@ function imageType(buf) {
 // POST /api/photo-upload : le lecteur pour lui-même, ou le personnel pour un lecteur
 r.post("/photo-upload", mem(3).single("photo"), ah(async (req, res) => {
   const me = requireAuth(req);
-  const userId = isStaff(me) && req.body?.user_id ? Number(req.body.user_id) : Number(me.id);
+  const userId = isAdmin(me) && req.body?.user_id ? Number(req.body.user_id) : Number(me.id);
   if (!req.file) fail("Aucune photo reçue ou erreur d'envoi");
   const ext = imageType(req.file.buffer);
   if (!ext) fail("Format non autorisé : JPEG, PNG ou WebP uniquement.");
@@ -47,7 +47,7 @@ r.post("/photo-upload", mem(3).single("photo"), ah(async (req, res) => {
 
 // POST /api/upload-memoire : PDF d'un mémoire / d'une thèse (personnel)
 r.post("/upload-memoire", mem(40).single("fichier"), ah(async (req, res) => {
-  requireStaff(req);
+  requirePermission(req, "memoires");
   if (!req.file) fail("Aucun fichier reçu ou erreur d'envoi");
   if (req.file.buffer.toString("ascii", 0, 5) !== "%PDF-") fail("Seuls les fichiers PDF sont acceptés.");
 
@@ -64,7 +64,7 @@ r.post("/upload-memoire", mem(40).single("fichier"), ah(async (req, res) => {
 
 // POST /api/import-lecteurs : CSV « nom;prenom;matricule;filiere;email;telephone » (personnel)
 r.post("/import-lecteurs", mem(5).single("fichier"), ah(async (req, res) => {
-  requireStaff(req);
+  requireAdmin(req);
   if (!req.file) fail("Aucun fichier CSV reçu");
   const out = await tx((t) => importReadersCsv(t, req, req.file.buffer));
   res.json({ success: true, ...out });

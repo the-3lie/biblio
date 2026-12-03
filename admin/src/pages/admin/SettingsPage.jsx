@@ -2,8 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Settings, Save, ShieldAlert, CheckCircle2, Sliders, Bell, PlayCircle } from "lucide-react";
 import { showToast } from "../../components/common/Toast";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 
 export default function SettingsPage() {
+  const { isAdmin } = useAuth(); // lecture seule pour le bibliothécaire
   const [settings, setSettings] = useState({
     duree_pret_jours: 14,
     max_emprunts_simultanes: 3,
@@ -63,14 +65,21 @@ export default function SettingsPage() {
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-800 dark:text-white">
-          Paramètres du SIGB PMB IUA
+          Paramètres
         </h1>
-        <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Configuration des règles de circulation, quotas d'emprunt et délais de réservation.
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          Règles de prêt, quotas et délais appliqués par la bibliothèque.
         </p>
       </div>
 
+      {!isAdmin && (
+        <p className="max-w-3xl px-4 py-3 rounded-xl bg-sky-pale text-sky-deep text-sm dark:bg-navy-800 dark:text-sky-light">
+          Consultation uniquement : les paramètres sont modifiés par l'administrateur (DSI).
+        </p>
+      )}
+
       <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
+       <fieldset disabled={!isAdmin} className="space-y-6 disabled:opacity-90">
         {/* Loan Rules Card */}
         <div className="bg-white dark:bg-navy-800 rounded-3xl p-6 sm:p-8 border border-gray-200 dark:border-navy-700/80 shadow-sm space-y-6">
           <h3 className="font-display text-base font-bold text-navy-800 dark:text-white flex items-center gap-2">
@@ -215,7 +224,8 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <div className="flex flex-col-reverse sm:flex-row justify-between gap-3">
+       </fieldset>
+        {isAdmin && <div className="flex flex-col-reverse sm:flex-row justify-between gap-3">
           <button
             type="button"
             onClick={handleRunDaily}
@@ -232,7 +242,7 @@ export default function SettingsPage() {
           >
             <Save size={16} /> {saving ? "Enregistrement..." : "Enregistrer la configuration"}
           </button>
-        </div>
+        </div>}
       </form>
     </div>
   );

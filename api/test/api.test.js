@@ -33,7 +33,7 @@ before(async () => {
   lib = await login("bibliothecaire@iua.ci");
   reader = await login("adherent@iua.ci");
   readerId = (await ok("GET", "/me", { token: reader })).id;
-  const reg = await ok("POST", "/members", { body: { nom: "Test", prenom: "Deux", email: `lecteur2.${uniq}@iua.ci`, mot_de_passe: "secret123" } });
+  const reg = await ok("POST", "/members", { body: { nom: "Test", prenom: "Deux", email: `lecteur2.${uniq}@iua.ci`, mot_de_passe: "secret123", classe: "Licence 2" } });
   reader2Id = reg.id;
   reader2 = await login(`lecteur2.${uniq}@iua.ci`, "secret123");
   // Base propre pour le lecteur de démo
@@ -53,8 +53,28 @@ test("contrôle d'accès", async () => {
   assert.equal((await call("GET", "/members", { token: reader })).status, 403);
   assert.equal((await call("GET", "/admin-users", { token: lib })).status, 403);
   assert.equal((await call("POST", "/catalogue", { token: reader, body: { titre: "x" } })).status, 403);
-  assert.equal((await call("GET", "/members", { token: lib })).status, 200);
   assert.equal((await call("GET", "/loans", { token: "jeton.falsifie.xx" })).status, 401);
+});
+
+test("rôles : le bibliothécaire a certains droits, l'administrateur (DSI) tous", async () => {
+  const me = await ok("GET", "/me", { token: lib });
+  assert.ok(me.permissions.includes("rapports") && !me.permissions.includes("*"));
+  assert.deepEqual((await ok("GET", "/me", { token: admin })).permissions, ["*"]);
+  // Autorisé au bibliothécaire
+  for (const path of ["/dashboard-stats", "/realtime-alerts", "/loans", "/borrow-requests", "/reservations", "/taxonomies?all=1", "/settings", "/reports/circulation?periode=jour"]) {
+    assert.equal((await call("GET", path, { token: lib })).status, 200, path);
+  }
+  // Réservé à l'administrateur
+  assert.equal((await call("GET", "/members", { token: lib })).status, 403, "gestion des lecteurs");
+  assert.equal((await call("GET", "/activity-logs", { token: lib })).status, 403, "journal");
+  assert.equal((await call("PUT", "/settings", { token: lib, body: { duree_pret_jours: 10 } })).status, 403, "paramètres en lecture seule");
+  assert.equal((await call("POST", "/taxonomies?type=categories", { token: lib, body: { nom: "X" } })).status, 403, "référentiels en lecture seule");
+  assert.equal((await call("POST", "/loans", { token: lib, body: { document_id: 1, user_id: 1 } })).status, 403, "prêt direct");
+  assert.equal((await call("DELETE", "/catalogue?id=1", { token: lib })).status, 403, "suppression");
+  assert.equal((await call("POST", "/daily-processing", { token: lib })).status, 403);
+  assert.equal((await call("GET", "/members", { token: admin })).status, 200);
+  // Lecteur : aucun accès au personnel
+  assert.equal((await call("GET", "/reports/circulation", { token: reader })).status, 403);
 });
 
 test("catalogue + exemplaires : création, détail, mise à jour, suppression", async () => {
@@ -65,12 +85,15 @@ test("catalogue + exemplaires : création, détail, mise à jour, suppression", 
   const cp = await ok("POST", "/copies", { token: lib, body: { document_id: id, etat: "bon" } });
   assert.equal(cp.numero, 3);
   await ok("PUT", "/copies", { token: lib, body: { id: cp.id, etat: "abime", statut: "maintenance" } });
-  await ok("DELETE", `/copies?id=${cp.id}`, { token: lib });
+  assert.equal((await call("PUT", "/copies", { token: lib, body: { id: cp.id, etat: "bon", statut: "emprunte" } })).status, 409, "statut de circulation non saisissable");
+  await ok("DELETE", `/copies?id=${cp.id}`, { token: admin });
   await ok("PUT", "/catalogue", { token: lib, body: { id, titre: `Livre ${uniq} (2e éd.)`, auteur: "Auteur", categorie: "Informatique & Génie Logiciel" } });
   assert.equal((await ok("GET", `/catalogue?id=${id}`)).titre, `Livre ${uniq} (2e éd.)`);
   const list = await ok("GET", `/catalogue?q=${encodeURIComponent("2E ED")}`);
   assert.ok(list.some((d) => d.id === id), "recherche insensible casse/accents");
-  await ok("DELETE", `/catalogue?id=${id}`, { token: lib });
+  // Liens dangereux refusés
+  assert.equal((await call("PUT", "/catalogue", { token: lib, body: { id, titre: "x", auteur: "A", categorie: "C", couverture_url: "javascript:alert(1)" } })).status, 400);
+  await ok("DELETE", `/catalogue?id=${id}`, { token: admin });
   assert.equal((await call("GET", `/catalogue?id=${id}`)).status, 404);
 });
 
@@ -92,11 +115,44 @@ test("demande d'emprunt → validation → prêt → prolongation → retour", a
   assert.equal(ren.renouvellements_count, 1);
   assert.equal((await call("POST", "/renewals", { token: reader2, body: { loan_id: loan.id } })).status, 403);
 
+  // Suivi côté lecteur : en lecture
+  let suivi = await ok("GET", "/suivi", { token: reader });
+  assert.equal(suivi.find((x) => x.loan_id === loan.id).etape, "lecture");
+  assert.ok(suivi.find((x) => x.loan_id === loan.id).date_demande, "date de la demande reprise");
+
+  // Le lecteur signale le dépôt ; un autre lecteur ne peut pas le faire à sa place
+  assert.equal((await call("POST", "/loans/declare-return", { token: reader2, body: { loan_id: loan.id } })).status, 403);
+  await ok("POST", "/loans/declare-return", { token: reader, body: { loan_id: loan.id } });
+  suivi = await ok("GET", "/suivi", { token: reader });
+  assert.equal(suivi.find((x) => x.loan_id === loan.id).etape, "depot_signale");
+  assert.ok((await ok("GET", "/realtime-alerts", { token: lib })).depots_signales >= 1);
+  assert.ok((await ok("GET", "/loans?statut=depot_signale", { token: lib })).some((l) => l.id === loan.id));
+
+  // Le bibliothécaire conteste (livre introuvable), le lecteur re-signale, puis confirmation
+  await ok("PUT", "/loans", { token: lib, body: { id: loan.id, action: "contester", motif: "Livre absent du chariot." } });
+  assert.equal((await ok("GET", "/suivi", { token: reader })).find((x) => x.loan_id === loan.id).etape, "lecture");
+  await ok("POST", "/loans/declare-return", { token: reader, body: { loan_id: loan.id } });
   const ret = await ok("PUT", "/loans", { token: lib, body: { code_barre: loan.code_barre } });
   assert.equal(ret.already, false);
   assert.equal((await ok("GET", `/catalogue?id=${docId}`)).disponible, 1);
+  assert.equal((await ok("GET", "/suivi", { token: reader })).find((x) => x.loan_id === loan.id).etape, "depose");
+  assert.equal((await call("POST", "/loans/declare-return", { token: reader, body: { loan_id: loan.id } })).status, 400);
   const notifs = await ok("GET", "/notifications", { token: reader });
-  assert.ok(notifs.notifications.some((n) => n.titre === "Retour enregistré"));
+  assert.ok(notifs.notifications.some((n) => n.titre === "Dépôt confirmé"));
+  assert.ok(notifs.notifications.some((n) => n.titre === "Dépôt non confirmé"));
+
+  // Rapport du jour : la ligne contient les colonnes demandées
+  const rep = await ok("GET", "/reports/circulation?periode=jour", { token: lib });
+  const ligne = rep.lignes.find((l) => l.titre === `Circ ${uniq}`);
+  for (const k of ["nom", "prenom", "email", "matricule", "filiere", "classe", "code_livre", "titre", "heure_prise", "heure_depot"]) assert.ok(k in ligne, k);
+  assert.equal(ligne.classe, "Master 2");
+  assert.ok(rep.synthese.prets >= 1 && rep.synthese.retours >= 1);
+  for (const periode of ["semaine", "mois", "annee"]) assert.ok((await ok("GET", `/reports/circulation?periode=${periode}`, { token: lib })).lignes.length >= 1);
+  const x = await fetch(`${BASE}/reports/circulation.xlsx?periode=mois`, { headers: { Authorization: `Bearer ${lib}` } });
+  assert.equal(x.status, 200);
+  assert.match(x.headers.get("content-disposition"), /rapport-mois-\d{4}-\d{2}-01\.xlsx/);
+  const bytes = Buffer.from(await x.arrayBuffer());
+  assert.equal(bytes.subarray(0, 2).toString(), "PK", "fichier Excel (zip)");
   assert.ok(notifs.unread_count > 0);
   await ok("PUT", "/notifications", { token: reader, body: { action: "mark_all_read" } });
   assert.equal((await ok("GET", "/notifications", { token: reader })).unread_count, 0);
@@ -116,7 +172,7 @@ test("refus de demande, annulation par le lecteur", async () => {
 
 test("réservation : file d'attente, mise de côté au retour, prêt de l'exemplaire réservé", async () => {
   const { id: docId } = await ok("POST", "/catalogue", { token: lib, body: { titre: `Résa ${uniq}`, auteur: "A", categorie: "Informatique & Génie Logiciel", nb_exemplaires: 1 } });
-  const loan = await ok("POST", "/loans", { token: lib, body: { document_id: docId, lecteur: "IUA-2024-0482" } });
+  const loan = await ok("POST", "/loans", { token: admin, body: { document_id: docId, lecteur: "IUA-2024-0482" } });
   // Plus d'exemplaire : demande impossible, réservation possible
   assert.equal((await call("POST", "/borrow-requests", { token: reader2, body: { document_id: docId } })).status, 400);
   const res = await ok("POST", "/reservations", { token: reader2, body: { document_id: docId } });
@@ -131,16 +187,16 @@ test("réservation : file d'attente, mise de côté au retour, prêt de l'exempl
   assert.equal(doc.copies[0].statut, "reserve");
   assert.equal(doc.disponible, 0);
   // Un autre lecteur ne peut pas l'emprunter
-  assert.equal((await call("POST", "/loans", { token: lib, body: { document_id: docId, user_id: readerId } })).status, 400);
+  assert.equal((await call("POST", "/loans", { token: admin, body: { document_id: docId, user_id: readerId } })).status, 400);
   // Le réservataire, oui ; sa réservation est honorée
-  await ok("POST", "/loans", { token: lib, body: { document_id: docId, user_id: reader2Id } });
+  await ok("POST", "/loans", { token: admin, body: { document_id: docId, user_id: reader2Id } });
   const resas = await ok("GET", `/reservations?document_id=${docId}`, { token: lib });
   assert.equal(resas.find((r) => r.id === res.id).statut, "honoree");
 });
 
 test("annulation d'une réservation disponible : l'exemplaire redevient disponible", async () => {
   const { id: docId } = await ok("POST", "/catalogue", { token: lib, body: { titre: `Annul ${uniq}`, auteur: "A", categorie: "Informatique & Génie Logiciel", nb_exemplaires: 1 } });
-  const loan = await ok("POST", "/loans", { token: lib, body: { document_id: docId, user_id: readerId } });
+  const loan = await ok("POST", "/loans", { token: admin, body: { document_id: docId, user_id: readerId } });
   const res = await ok("POST", "/reservations", { token: lib, body: { document_id: docId, user_id: reader2Id } });
   await ok("PUT", "/loans", { token: lib, body: { id: loan.id } });
   await ok("DELETE", `/reservations?id=${res.id}`, { token: reader2 });
@@ -151,7 +207,7 @@ test("annulation d'une réservation disponible : l'exemplaire redevient disponib
 
 test("retard → suspension automatique → levée au retour ; quota", async () => {
   const { id: docId } = await ok("POST", "/catalogue", { token: lib, body: { titre: `Retard ${uniq}`, auteur: "A", categorie: "Informatique & Génie Logiciel", nb_exemplaires: 1 } });
-  const loan = await ok("POST", "/loans", { token: lib, body: { document_id: docId, user_id: reader2Id } });
+  const loan = await ok("POST", "/loans", { token: admin, body: { document_id: docId, user_id: reader2Id } });
   await pgc.query("UPDATE loans SET date_retour_prevue = date_retour_prevue - interval '30 days' WHERE id = $1", [loan.id]);
   const out = await ok("POST", "/daily-processing", { token: admin });
   assert.match(out.message, /compte\(s\) suspendu/);
@@ -161,13 +217,14 @@ test("retard → suspension automatique → levée au retour ; quota", async () 
   assert.equal(late[0].jours_retard, 16);
   await ok("PUT", "/loans", { token: lib, body: { id: loan.id } });
   assert.equal((await pgc.query("SELECT statut FROM users WHERE id = $1", [reader2Id])).rows[0].statut, "actif");
+  reader2 = await login(`lecteur2.${uniq}@iua.ci`, "secret123");
 
   // Quota (3 par défaut)
   const ids = [];
   for (let i = 0; i < 4; i++) ids.push((await ok("POST", "/catalogue", { token: lib, body: { titre: `Q${i} ${uniq}`, auteur: "A", categorie: "Informatique & Génie Logiciel", nb_exemplaires: 1 } })).id);
   const active = (await ok("GET", `/loans?user_id=${reader2Id}`, { token: lib })).filter((l) => l.statut !== "retourne").length;
-  for (let i = 0; i < 3 - active; i++) await ok("POST", "/loans", { token: lib, body: { document_id: ids[i], user_id: reader2Id } });
-  const r = await call("POST", "/loans", { token: lib, body: { document_id: ids[3], user_id: reader2Id } });
+  for (let i = 0; i < 3 - active; i++) await ok("POST", "/loans", { token: admin, body: { document_id: ids[i], user_id: reader2Id } });
+  const r = await call("POST", "/loans", { token: admin, body: { document_id: ids[3], user_id: reader2Id } });
   assert.equal(r.status, 400);
   assert.match(r.data.error, /Quota/);
 });
@@ -185,10 +242,10 @@ test("favoris, paramètres, référentiels, mémoires", async () => {
   assert.equal(s.alerte_retard_active, "0");
   await ok("PUT", "/settings", { token: admin, body: { duree_pret_jours: 14, alerte_retard_active: true } });
 
-  const t = await ok("POST", "/taxonomies?type=authors", { token: lib, body: { nom: `Auteur ${uniq}`, nationalite: "Ivoirienne" } });
-  await ok("PUT", "/taxonomies?type=authors", { token: lib, body: { id: t.id, nom: `Auteur ${uniq} bis`, nationalite: "Ivoirienne" } });
-  assert.equal((await call("POST", "/taxonomies?type=authors", { token: lib, body: { nom: `Auteur ${uniq} bis` } })).status, 409);
-  await ok("DELETE", `/taxonomies?type=authors&id=${t.id}`, { token: lib });
+  const t = await ok("POST", "/taxonomies?type=authors", { token: admin, body: { nom: `Auteur ${uniq}`, nationalite: "Ivoirienne" } });
+  await ok("PUT", "/taxonomies?type=authors", { token: admin, body: { id: t.id, nom: `Auteur ${uniq} bis`, nationalite: "Ivoirienne" } });
+  assert.equal((await call("POST", "/taxonomies?type=authors", { token: admin, body: { nom: `Auteur ${uniq} bis` } })).status, 409);
+  await ok("DELETE", `/taxonomies?type=authors&id=${t.id}`, { token: admin });
   const all = await ok("GET", "/taxonomies?all=1");
   assert.ok(all.categories.length >= 9 && Array.isArray(all.locations));
   assert.equal((await call("GET", "/taxonomies?type=users")).status, 400);
@@ -200,19 +257,27 @@ test("favoris, paramètres, référentiels, mémoires", async () => {
 });
 
 test("lecteurs et comptes du personnel", async () => {
-  const c = await ok("POST", "/members", { token: lib, body: { nom: "Koné", prenom: "Ali", email: `ali.${uniq}@iua.ci`, mot_de_passe: "secret123", role: "adherent", matricule: `M-${uniq}` } });
-  await ok("PUT", "/members", { token: lib, body: { id: c.id, statut: "suspendu" } });
-  const found = await ok("GET", `/members?q=kone`, { token: lib });
-  assert.ok(found.some((u) => u.id === c.id && u.statut === "suspendu"));
+  assert.equal((await call("POST", "/members", { body: { nom: "Court", email: `court.${uniq}@iua.ci`, mot_de_passe: "abcdefgh" } })).status, 400, "mot de passe sans chiffre");
+  const c = await ok("POST", "/members", { token: admin, body: { nom: "Koné", prenom: "Ali", email: `ali.${uniq}@iua.ci`, mot_de_passe: "secret123", role: "adherent", matricule: `M-${uniq}`, classe: "Licence 3" } });
+  const tk0 = await login(`ali.${uniq}@iua.ci`, "secret123");
+  await ok("PUT", "/members", { token: admin, body: { id: c.id, statut: "suspendu" } });
+  assert.equal((await call("GET", "/me", { token: tk0 })).status, 401, "suspension : les sessions ouvertes sont fermées");
+  const found = await ok("GET", `/members?q=kone`, { token: admin });
+  assert.ok(found.some((u) => u.id === c.id && u.statut === "suspendu" && u.classe === "Licence 3"));
   // Profil : le lecteur doit confirmer son mot de passe actuel
-  const tk = await (async () => { await ok("PUT", "/members", { token: lib, body: { id: c.id, statut: "actif" } }); return login(`ali.${uniq}@iua.ci`, "secret123"); })();
+  const tk = await (async () => { await ok("PUT", "/members", { token: admin, body: { id: c.id, statut: "actif" } }); return login(`ali.${uniq}@iua.ci`, "secret123"); })();
   assert.equal((await call("PUT", "/members", { token: tk, body: { id: c.id, nom: "Koné", email: `ali.${uniq}@iua.ci`, mot_de_passe: "nouveau123", ancien_mot_de_passe: "faux" } })).status, 403);
-  await ok("PUT", "/members", { token: tk, body: { id: c.id, nom: "Koné", email: `ali.${uniq}@iua.ci`, telephone: "0707", mot_de_passe: "nouveau123", ancien_mot_de_passe: "secret123", role: "admin" } });
+  const changed = await ok("PUT", "/members", { token: tk, body: { id: c.id, nom: "Koné", email: `ali.${uniq}@iua.ci`, telephone: "0707", mot_de_passe: "nouveau123", ancien_mot_de_passe: "secret123", role: "admin" } });
+  assert.equal((await call("GET", "/me", { token: tk })).status, 401, "ancienne session fermée après changement de mot de passe");
+  assert.equal((await call("GET", "/me", { token: changed.token })).status, 200, "nouvelle session fournie");
   assert.equal((await ok("POST", "/login", { body: { email: `ali.${uniq}@iua.ci`, password: "nouveau123" } })).user.role, "adherent", "un lecteur ne peut pas changer son rôle");
-  await ok("DELETE", `/members?id=${c.id}`, { token: lib });
+  assert.equal((await call("DELETE", `/members?id=${c.id}`, { token: lib })).status, 403);
+  await ok("DELETE", `/members?id=${c.id}`, { token: admin });
 
   const s = await ok("POST", "/admin-users", { token: admin, body: { nom: "Staff", email: `staff.${uniq}@iua.ci`, mot_de_passe: "motdepasse8", role: "bibliothecaire" } });
-  await ok("PUT", "/admin-users", { token: admin, body: { id: s.id, nom: "Staff 2", email: `staff.${uniq}@iua.ci`, role: "bibliothecaire" } });
+  const st = await login(`staff.${uniq}@iua.ci`, "motdepasse8");
+  await ok("PUT", "/admin-users", { token: admin, body: { id: s.id, nom: "Staff 2", email: `staff.${uniq}@iua.ci`, role: "bibliothecaire", statut: "suspendu" } });
+  assert.equal((await call("GET", "/dashboard-stats", { token: st })).data.top_documents, undefined, "personnel suspendu : plus d'accès");
   const adminId = (await ok("GET", "/me", { token: admin })).id;
   assert.equal((await call("DELETE", `/admin-users?id=${adminId}`, { token: admin })).status, 400);
   await ok("DELETE", `/admin-users?id=${s.id}`, { token: admin });
@@ -245,18 +310,29 @@ test("fichiers : photo, PDF de mémoire, import CSV", async () => {
   const pdf = new FormData();
   pdf.append("fichier", new Blob(["%PDF-1.4\n%%EOF"]), "Mémoire Test.pdf");
   const mp = await ok("POST", "/upload-memoire", { token: lib, form: pdf });
+  assert.equal((await call("POST", "/digital-resources", { token: lib, body: { titre: "M", auteur: "A", filiere: "F", fichier_path: "javascript:alert(1)" } })).status, 400);
+  const dr = await ok("POST", "/digital-resources", { token: lib, body: { titre: "M", auteur: "A", filiere: "F", fichier_path: mp.fichier_path } });
+  await ok("DELETE", `/digital-resources?id=${dr.id}`, { token: admin });
   assert.match(mp.fichier_path, /^\/uploads\/memoires\/memoire_test_[0-9a-f]+\.pdf$/);
   assert.equal((await fetch(`${BASE}${mp.fichier_path}`)).status, 200);
   assert.equal((await fetch(`${BASE}/uploads/../.env`)).status, 404);
 
   const csv = new FormData();
-  const latin1 = Buffer.from(`nom;prenom;matricule;filiere;email;telephone\nN'Guessan;Aimé;CSV-${uniq};Droit;;0102\nSansMatricule;;;;;\n`, "latin1");
+  const latin1 = Buffer.from(`nom;prenom;matricule;filiere;email;telephone;classe\nN'Guessan;Aimé;CSV-${uniq};Droit;;0102;Licence 1\nSansMatricule;;;;;\n`, "latin1");
   csv.append("fichier", new Blob([latin1]), "etudiants.csv");
-  const imp = await ok("POST", "/import-lecteurs", { token: lib, form: csv });
+  assert.equal((await call("POST", "/import-lecteurs", { token: lib, form: csv })).status, 403);
+  const imp = await ok("POST", "/import-lecteurs", { token: admin, form: csv });
   assert.equal(imp.created, 1);
   assert.equal(imp.errors.length, 1);
   const created = await ok("POST", "/login", { body: { email: `CSV-${uniq}`, password: `CSV-${uniq}` } });
   assert.equal(created.user.prenom, "Aimé", "accents Windows-1252 décodés");
+  // Mot de passe initial (= matricule) provisoire : rien d'autre n'est permis avant de le changer
+  assert.equal(created.user.must_change_password, true);
+  const blocked = await call("GET", "/loans", { token: created.token });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.data.code, "MDP_PROVISOIRE");
+  const ch = await ok("PUT", "/members", { token: created.token, body: { id: created.user.id, nom: created.user.nom, email: created.user.email, mot_de_passe: "Perso2026x", ancien_mot_de_passe: `CSV-${uniq}` } });
+  assert.equal((await call("GET", "/loans", { token: ch.token })).status, 200);
 });
 
 test("anti brute-force", async () => {

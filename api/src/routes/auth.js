@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { db } from "../db.js";
 import { config } from "../config.js";
 import { ah, fail } from "../errors.js";
-import { createToken } from "../auth.js";
+import { createToken, LIBRARIAN_PERMISSIONS } from "../auth.js";
 import { logActivity } from "../logger.js";
 
 const r = Router();
@@ -17,11 +17,18 @@ const publicUser = (u) => ({
   email: u.email,
   matricule: u.matricule ?? "",
   filiere: u.filiere ?? "",
+  classe: u.classe ?? "",
   telephone: u.telephone ?? "",
   role: u.role,
   statut: u.statut,
   photo: u.photo ?? null,
+  // Droits du personnel : l'interface s'en sert pour n'afficher que les menus autorisés
+  must_change_password: Number(u.mdp_provisoire || 0) === 1,
+  permissions: u.role === "admin" ? ["*"] : u.role === "bibliothecaire" ? LIBRARIAN_PERMISSIONS : [],
 });
+
+// Empreinte factice : même temps de réponse que l'identifiant existe ou non (pas d'énumération des comptes)
+const DUMMY_HASH = bcrypt.hashSync("compte-inexistant", 10);
 
 // POST /api/login
 r.post("/login", ah(async (req, res) => {
@@ -36,13 +43,20 @@ r.post("/login", ah(async (req, res) => {
     [ip, identifiant]
   );
   if (attempts >= config.loginMaxAttempts) fail("Trop de tentatives échouées. Réessayez dans 15 minutes.", 429);
+  // Même adresse IP qui essaie beaucoup de comptes différents, ou même compte attaqué depuis plusieurs IP
+  const byIp = await db.val("SELECT COUNT(*) FROM login_attempts WHERE ip_address = ? AND date > app_now() - interval '15 minutes'", [ip]);
+  const byAccount = await db.val("SELECT COUNT(*) FROM login_attempts WHERE lower(email) = lower(?) AND date > app_now() - interval '15 minutes'", [identifiant]);
+  if (byIp >= config.loginMaxAttempts * 10 || byAccount >= config.loginMaxAttempts * 3) {
+    fail("Trop de tentatives échouées. Réessayez dans 15 minutes.", 429);
+  }
 
   const user = await db.one(
     "SELECT * FROM users WHERE lower(email) = lower(?) OR (matricule IS NOT NULL AND matricule <> '' AND matricule = ?) LIMIT 1",
     [identifiant, identifiant]
   );
 
-  if (!user || !(await bcrypt.compare(password, user.mot_de_passe).catch(() => false))) {
+  const passwordOk = await bcrypt.compare(password, user?.mot_de_passe || DUMMY_HASH).catch(() => false);
+  if (!user || !passwordOk) {
     await db.run("INSERT INTO login_attempts (ip_address, email) VALUES (?, ?)", [ip, identifiant]);
     await logActivity(db, req, "Échec de connexion", { cibleType: "auth", details: `Identifiant : ${identifiant}` });
     fail("Identifiants invalides", 401);
@@ -73,14 +87,16 @@ async function msSigningKeys() {
 const b64urlJson = (s) => JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
 
 // GET /api/sso : le frontend sait s'il doit afficher le bouton Microsoft
+const ssoReady = () => config.sso.enabled && !!config.sso.clientId && /^[0-9a-f-]{36}$/i.test(config.sso.tenantId);
+
 r.get("/sso", (_req, res) => {
-  const on = config.sso.enabled && !!config.sso.clientId;
+  const on = ssoReady();
   res.json({ enabled: on, client_id: on ? config.sso.clientId : null, tenant_id: on ? config.sso.tenantId : null });
 });
 
 // POST /api/sso : vérifie l'id_token Microsoft (signature, audience, expiration, émetteur, nonce, domaine)
 r.post("/sso", ah(async (req, res) => {
-  if (!config.sso.enabled || !config.sso.clientId) fail("La connexion Microsoft 365 n'est pas activée sur ce serveur.", 503);
+  if (!ssoReady()) fail("La connexion Microsoft 365 n'est pas activée sur ce serveur (SSO_TENANT_ID doit être l'identifiant du locataire de l'IUA).", 503);
   const idToken = String(req.body?.id_token ?? "");
   const nonce = String(req.body?.nonce ?? "");
   const parts = idToken.split(".");
@@ -110,6 +126,9 @@ r.post("/sso", ah(async (req, res) => {
   if (claims.aud !== config.sso.clientId) fail("Jeton émis pour une autre application.", 401);
   if ((claims.exp ?? 0) < now - 60 || (claims.nbf ?? 0) > now + 60) fail("Jeton Microsoft expiré.", 401);
   if (!/^https:\/\/login\.microsoftonline\.com\/[0-9a-f-]+\/v2\.0$/.test(claims.iss ?? "")) fail("Émetteur du jeton non reconnu.", 401);
+  // Le jeton doit venir du locataire Microsoft 365 de l'IUA : sinon n'importe quel autre locataire
+  // pourrait présenter une adresse @iua.ci qu'il n'a pas vérifiée.
+  if (String(claims.tid ?? "").toLowerCase() !== config.sso.tenantId.toLowerCase()) fail("Compte Microsoft d'une autre organisation.", 403);
   const expected = Buffer.from(String(claims.nonce ?? ""));
   if (!nonce || expected.length !== Buffer.byteLength(nonce) || !crypto.timingSafeEqual(expected, Buffer.from(nonce))) {
     fail("Jeton Microsoft rejoué ou nonce invalide.", 401);

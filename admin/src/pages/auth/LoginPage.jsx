@@ -56,32 +56,32 @@ export default function LoginPage() {
   };
 
   const input =
-    "w-full pl-11 pr-4 py-3 rounded-xl bg-white/5 border border-white/20 focus:border-sky-brand focus:bg-white/10 text-white placeholder-gray-400 text-sm outline-none transition-all";
+    "w-full pl-11 pr-4 py-3 rounded-xl bg-sky-wash border border-gray-200 text-navy-900 dark:bg-white/5 dark:border-white/20 dark:text-white focus:border-sky-brand focus:ring-2 focus:ring-sky-300/40 placeholder-gray-400 text-sm outline-none transition-all";
 
   return (
     <div
       className="min-h-screen w-full flex flex-col justify-between font-body relative bg-navy-950"
       style={{ backgroundImage: "url('/bg-login.jpg')", backgroundSize: "cover", backgroundPosition: "center" }}
     >
-      <div className="absolute inset-0 bg-navy-950/80 backdrop-blur-[4px]" />
+      <div className="absolute inset-0 bg-[#E0F2FE]/85 dark:bg-navy-950/80 backdrop-blur-[4px]" />
 
       <div className="relative z-10 p-6 flex items-center justify-end max-w-6xl mx-auto w-full">
-        <DarkModeToggle className="bg-white/10 border-white/20 text-white" />
+        <DarkModeToggle className="bg-white/80 border-[#B9E0F8] text-navy-900 dark:bg-white/10 dark:border-white/20 dark:text-white" />
       </div>
 
       <div className="relative z-10 w-full max-w-md mx-auto p-4 my-auto">
-        <div className="bg-navy-900/90 border border-white/15 rounded-3xl p-8 sm:p-10 shadow-2xl backdrop-blur-xl space-y-6 text-white animate-scale-in">
+        <div className="bg-white/95 border border-[#B9E0F8] text-navy-900 dark:bg-navy-900/90 dark:border-white/15 dark:text-white rounded-3xl p-8 sm:p-10 shadow-2xl backdrop-blur-xl space-y-6 animate-scale-in">
           <div className="flex flex-col items-center text-center space-y-2">
             <img src="/logo-iua.png" alt="IUA" className="h-14 w-14 object-contain rounded-2xl bg-white p-2 shadow-lg mb-2" />
-            <h1 className="font-display text-2xl font-bold tracking-wide">PMB IUA — Administration</h1>
-            <p className="text-xs text-sky-brand font-semibold uppercase tracking-wider flex items-center gap-1.5">
+            <h1 className="font-display text-2xl font-bold">Bibliothèque IUA</h1>
+            <p className="text-sm text-sky-deep dark:text-sky-light font-semibold flex items-center gap-1.5">
               <ShieldCheck size={14} /> Espace du personnel
             </p>
-            <p className="text-xs text-gray-300">Bibliothécaires et administrateurs de la bibliothèque</p>
+            <p className="text-sm text-gray-500 dark:text-gray-300">Bibliothécaires et administration (DSI)</p>
           </div>
 
           {error && (
-            <div className="p-3.5 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs space-y-2">
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 dark:bg-rose-500/20 dark:border-rose-500/50 dark:text-rose-200 text-sm space-y-2">
               <div className="flex items-start gap-2">
                 <AlertTriangle size={16} className="flex-shrink-0 mt-0.5" />
                 <span>{error}</span>
@@ -99,7 +99,7 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold mb-1.5 text-gray-300">Email professionnel</label>
+              <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Email professionnel</label>
               <div className="relative">
                 <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
@@ -115,7 +115,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5 text-gray-300">Mot de passe</label>
+              <label className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">Mot de passe</label>
               <div className="relative">
                 <Lock size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
@@ -141,9 +141,9 @@ export default function LoginPage() {
             {sso.enabled && (
               <>
                 <div className="flex items-center gap-3 py-1">
-                  <div className="flex-1 h-px bg-white/10" />
+                  <div className="flex-1 h-px bg-gray-200 dark:bg-white/10" />
                   <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wider">ou</span>
-                  <div className="flex-1 h-px bg-white/10" />
+                  <div className="flex-1 h-px bg-gray-200 dark:bg-white/10" />
                 </div>
                 <button
                   type="button"
@@ -163,16 +163,16 @@ export default function LoginPage() {
             )}
           </form>
 
-          <p className="text-center text-[11px] text-gray-400">
+          <p className="text-center text-xs text-gray-500 dark:text-gray-400">
             Vous êtes étudiant ou lecteur ?{" "}
-            <a href={MOBILE_APP_URL} className="text-sky-300 font-semibold hover:underline">
+            <a href={MOBILE_APP_URL} className="text-sky-deep dark:text-sky-300 font-semibold hover:underline">
               Utilisez l'application mobile
             </a>
           </p>
         </div>
       </div>
 
-      <div className="relative z-10 text-center py-4 text-xs text-gray-400">
+      <div className="relative z-10 text-center py-4 text-xs text-navy-900/70 dark:text-gray-400">
         © {new Date().getFullYear()} Institut Universitaire d'Abidjan • Service des Bibliothèques
       </div>
     </div>

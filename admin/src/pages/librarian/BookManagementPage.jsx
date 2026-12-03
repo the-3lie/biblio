@@ -16,9 +16,14 @@ import {
 import api from "../../services/api";
 import StatusBadge from "../../components/common/StatusBadge";
 import { showToast } from "../../components/common/Toast";
+import { useAuth } from "../../context/AuthContext";
+
+const PAGE = 100;
 
 export default function BookManagementPage() {
+  const { isAdmin } = useAuth();
   const [documents, setDocuments] = useState([]);
+  const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -51,26 +56,40 @@ export default function BookManagementPage() {
   const [newCopyState, setNewCopyState] = useState("neuf");
 
   useEffect(() => {
-    loadDocs();
+    api.getTaxonomies("categories").then((c) => setCategories(Array.isArray(c) ? c : [])).catch(() => setCategories([]));
   }, []);
 
-  const loadDocs = async () => {
+  // Recherche côté serveur (le catalogue compte plusieurs milliers de notices), 300 ms après la frappe
+  useEffect(() => {
+    const t = setTimeout(() => loadDocs(), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const loadDocs = async (more = false) => {
     setLoading(true);
     try {
-      const [docs, cats] = await Promise.all([
-        api.getDocuments(),
-        api.getTaxonomies("categories").catch(() => []),
-      ]);
-      setDocuments(Array.isArray(docs) ? docs : []);
-      setCategories(Array.isArray(cats) ? cats : []);
+      const { items, total: n } = await api.searchDocuments({ q: search.trim(), limit: PAGE, offset: more ? documents.length : 0 });
+      setDocuments((prev) => (more ? [...prev, ...items] : items));
+      setTotal(n);
     } catch (e) {
-      showToast("Erreur de chargement des documents", "error");
+      showToast(e.message || "Erreur de chargement des documents", "error");
     } finally {
       setLoading(false);
     }
   };
 
-  const openDocModal = (doc = null) => {
+  const openDocModal = async (row = null) => {
+    // La liste ne contient qu'un résumé abrégé : on charge la notice complète avant de la modifier
+    let doc = row;
+    if (row) {
+      try {
+        doc = await api.getDocumentById(row.id);
+      } catch (e) {
+        showToast(e.message || "Notice introuvable", "error");
+        return;
+      }
+    }
     if (doc) {
       setFormData({
         id: doc.id,
@@ -197,13 +216,7 @@ export default function BookManagementPage() {
     }
   };
 
-  const filtered = documents.filter((d) => {
-    return (
-      (d.titre + " " + d.auteur + " " + (d.isbn || "") + " " + (d.cote || "") + " " + d.categorie)
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
-  });
+  const filtered = documents;
 
   return (
     <div className="space-y-8">
@@ -211,7 +224,7 @@ export default function BookManagementPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-navy-800 dark:text-white">
-            Gestion du Catalogue & Exemplaires
+            Livres et exemplaires
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
             Enregistrez les notices documentaires, gérez les cotes et suivez l'état physique de chaque exemplaire.
@@ -239,7 +252,7 @@ export default function BookManagementPage() {
             />
           </div>
           <span className="text-xs text-gray-500 font-medium">
-            {filtered.length} document(s) répertorié(s)
+            {loading ? "Recherche…" : `${total.toLocaleString("fr-FR")} document${total > 1 ? "s" : ""}${search ? " trouvé" + (total > 1 ? "s" : "") : " au catalogue"}`}
           </span>
         </div>
 
@@ -271,10 +284,10 @@ export default function BookManagementPage() {
                   </td>
                   <td className="px-6 py-4">
                     <span className="font-mono font-bold text-navy-800 dark:text-white block">
-                      {d.cote || "ROM-01"}
+                      {d.cote || "—"}
                     </span>
                     <span className="text-[10px] text-gray-400 block truncate max-w-[160px]">
-                      {d.localisation || "Section Centrale"}
+                      {d.localisation || "Emplacement non renseigné"}
                     </span>
                   </td>
                   <td className="px-6 py-4">
@@ -299,13 +312,16 @@ export default function BookManagementPage() {
                       >
                         <Edit size={16} />
                       </button>
-                      <button
-                        onClick={() => handleDeleteDoc(d.id)}
-                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-navy-700 transition-colors"
-                        title="Supprimer l'ouvrage"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => handleDeleteDoc(d.id)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-navy-700 transition-colors"
+                          title="Supprimer l'ouvrage"
+                          aria-label={`Supprimer ${d.titre}`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -313,9 +329,16 @@ export default function BookManagementPage() {
             </tbody>
           </table>
 
-          {filtered.length === 0 && (
-            <div className="p-12 text-center text-xs text-gray-500">
-              Aucun document trouvé.
+          {!loading && filtered.length === 0 && (
+            <div className="p-12 text-center text-sm text-gray-500">
+              {search ? `Aucun document ne correspond à « ${search} ».` : "Le catalogue est vide : ajoutez un premier document."}
+            </div>
+          )}
+          {documents.length < total && (
+            <div className="p-4 text-center border-t border-gray-100 dark:border-navy-700">
+              <button onClick={() => loadDocs(true)} disabled={loading} className="px-4 py-2 rounded-xl text-sm font-semibold text-sky-deep dark:text-sky-light hover:bg-sky-pale dark:hover:bg-navy-700 disabled:opacity-50">
+                Afficher {Math.min(PAGE, total - documents.length)} documents de plus ({documents.length} sur {total.toLocaleString("fr-FR")})
+              </button>
             </div>
           )}
         </div>
@@ -590,20 +613,24 @@ export default function BookManagementPage() {
                           className="px-2 py-1 rounded bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700"
                         >
                           <option value="disponible">Disponible</option>
-                          <option value="emprunte">Emprunté</option>
-                          <option value="reserve">Réservé</option>
+                          {/* Attribués automatiquement par la circulation */}
+                          <option value="emprunte" disabled={c.statut !== "emprunte"}>Emprunté</option>
+                          <option value="reserve" disabled={c.statut !== "reserve"}>Réservé</option>
                           <option value="maintenance">Maintenance</option>
                           <option value="perdu">Perdu</option>
                         </select>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => handleDeleteCopy(c.id)}
-                          className="p-1 text-rose-500 hover:text-rose-700"
-                          title="Supprimer cet exemplaire"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => handleDeleteCopy(c.id)}
+                            className="p-1 text-rose-500 hover:text-rose-700"
+                            title="Supprimer cet exemplaire"
+                            aria-label={`Supprimer l'exemplaire ${c.code_barre}`}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
