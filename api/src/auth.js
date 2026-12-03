@@ -88,7 +88,7 @@ export function requireAuth(req) {
  */
 export function enforcePasswordChange(req, _res, next) {
   if (!req.user || Number(req.user.mdp_provisoire) !== 1) return next();
-  const allowed = (req.method === "GET" && ["/me", "/settings", "/health"].includes(req.path)) || (req.method === "PUT" && req.path === "/members");
+  const allowed = (req.method === "GET" && ["/me", "/settings", "/health", "/app/android"].includes(req.path)) || (req.method === "PUT" && req.path === "/members");
   if (allowed) return next();
   const err = new HttpError("Choisissez d'abord votre propre mot de passe (le mot de passe actuel est provisoire).", 403);
   err.code = "MDP_PROVISOIRE";

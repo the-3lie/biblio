@@ -1,82 +1,175 @@
-# Fabrique l'APK Android de l'appli étudiant (dossier etudiant/) sur les serveurs de GitHub.
+# Appli étudiant (dossier etudiant/) : construction et mises à jour automatiques.
 #
-#  À la main : onglet « Actions » → « APK Android (appli étudiant) » → « Run workflow »
-#              → saisir l'adresse de l'API → l'APK est à télécharger en bas de la page du build (« Artifacts »).
-#  Par tag    : git tag etudiant-v1.0.0 && git push --tags → l'APK est aussi publié dans « Releases ».
+#  À chaque « git push » qui touche etudiant/ :
+#   - si "version" dans etudiant/app.json est NOUVELLE  → APK signé avec la clé fixe, publié dans
+#     « Releases » (tag etudiant-vX.Y.Z). L'appli installée le propose et s'installe par-dessus.
+#   - si la version est INCHANGÉE                       → mise à jour à distance (EAS Update) :
+#     les téléphones la reçoivent tout seuls, sans rien installer (nécessite le secret EXPO_TOKEN).
+#  À la main : onglet « Actions » → ce workflow → « Run workflow » (reconstruit l'APK).
 #
-# Adresse de l'API par défaut : variable du dépôt API_URL (Settings → Secrets and variables → Actions → Variables).
+#  Secrets à créer (Settings → Secrets and variables → Actions → Secrets) :
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   EXPO_TOKEN (facultatif, pour les mises à jour à distance)
+#  Variable (onglet Variables) : API_URL = adresse de l'API, terminée par /api
 
-name: APK Android (appli étudiant)
+name: Appli étudiant (APK et mises à jour)
 
 on:
   workflow_dispatch:
     inputs:
       api_url:
-        description: "Adresse de l'API (terminée par /api)"
+        description: "Adresse de l'API (terminée par /api) — vide = variable API_URL"
         required: false
         default: ""
   push:
-    tags: ["etudiant-v*"]
+    branches: [main]
+    paths: ["etudiant/**", ".github/workflows/apk-etudiant.yml"]
 
 permissions:
   contents: write
 
+concurrency:
+  group: appli-etudiant
+  cancel-in-progress: false
+
+env:
+  EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.API_URL || 'https://pmb-iua-api.onrender.com/api' }}
+
 jobs:
+  # ---------------------------------------------------------------- Nouvelle version ou simple mise à jour ?
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      mode: ${{ steps.v.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./etudiant/app.json').expo.version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! gh release view "etudiant-v$VERSION" >/dev/null 2>&1; then
+            echo "mode=apk" >> "$GITHUB_OUTPUT"; echo "→ Nouvel APK $VERSION"
+          else
+            echo "mode=ota" >> "$GITHUB_OUTPUT"; echo "→ Version $VERSION déjà publiée : mise à jour à distance"
+          fi
+
+  # ---------------------------------------------------------------- APK signé + Release
   apk:
+    needs: decide
+    if: needs.decide.outputs.mode == 'apk'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
       run:
         working-directory: etudiant
     env:
-      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.API_URL || 'https://pmb-iua-api.onrender.com/api' }}
       NODE_OPTIONS: --max-old-space-size=4096
-
+      VERSION: ${{ needs.decide.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: etudiant/package-lock.json
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
       - uses: android-actions/setup-android@v3
-
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Installer les dépendances
-        run: npm ci
+      - name: Clé de signature fixe
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 absent : sans la clé fixe, l'APK ne pourrait pas s'installer par-dessus l'ancien."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/biblio-iua.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/biblio-iua.keystore" >> "$GITHUB_ENV"
 
-      - name: Générer le projet Android (expo prebuild)
-        run: npx expo prebuild -p android --clean --no-install
+      - name: Numéro de version Android (versionCode)
+        run: |
+          # 3.1.2 → 30102 : toujours croissant, comme Android l'exige pour une mise à jour
+          node -e "
+            const fs=require('fs');const a=JSON.parse(fs.readFileSync('app.json'));
+            const [M,m,p]=a.expo.version.split('.').map(Number);
+            a.expo.android.versionCode=M*10000+m*100+p;
+            fs.writeFileSync('app.json',JSON.stringify(a,null,2));
+            console.log('versionCode',a.expo.android.versionCode);"
 
-      - name: Compiler l'APK
+      - run: npm ci
+      - run: npx expo prebuild -p android --clean --no-install
+
+      - name: Compiler l'APK signé
         working-directory: etudiant/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Nommer l'APK
-        id: apk
+      - name: Vérifier la signature
         run: |
-          VERSION=$(node -p "require('./app.json').expo.version")
-          NAME="biblio-iua-${VERSION}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "API utilisée : $EXPO_PUBLIC_API_URL"
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          $APKSIGNER verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -i "SHA-256" | head -1
+          cp android/app/build/outputs/apk/release/app-release.apk "biblio-iua-$VERSION.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.apk.outputs.name }}
-          path: etudiant/${{ steps.apk.outputs.name }}
+          name: biblio-iua-${{ env.VERSION }}.apk
+          path: etudiant/biblio-iua-${{ env.VERSION }}.apk
           retention-days: 30
 
-      - name: Publier dans les Releases (build déclenché par un tag)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publier la version (l'appli installée la proposera)
         uses: softprops/action-gh-release@v2
         with:
-          files: etudiant/${{ steps.apk.outputs.name }}
+          tag_name: etudiant-v${{ env.VERSION }}
+          name: Appli étudiant ${{ env.VERSION }}
+          body: ${{ github.event.head_commit.message || 'Nouvelle version de l''appli Biblio IUA.' }}
+          files: etudiant/biblio-iua-${{ env.VERSION }}.apk
+          make_latest: true
+
+  # ---------------------------------------------------------------- Mise à jour à distance (sans installer)
+  ota:
+    needs: decide
+    if: needs.decide.outputs.mode == 'ota'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: etudiant
+    steps:
+      - name: Secret EXPO_TOKEN présent ?
+        id: t
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        working-directory: .
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::Secret EXPO_TOKEN absent : pas de mise à jour à distance. Changez \"version\" dans etudiant/app.json pour publier un nouvel APK."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.t.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.t.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: etudiant/package-lock.json
+      - if: steps.t.outputs.ok == 'true'
+        run: npm ci
+      - name: Publier la mise à jour
+        if: steps.t.outputs.ok == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: npx --yes eas-cli@latest update --channel production --platform android --message "${MESSAGE:-Mise à jour}" --non-interactive

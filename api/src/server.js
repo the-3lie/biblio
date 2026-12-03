@@ -16,6 +16,7 @@ import circulationRoutes from "./routes/circulation.js";
 import adminRoutes from "./routes/admin.js";
 import fileRoutes from "./routes/files.js";
 import reportRoutes from "./routes/reports.js";
+import appRoutes from "./routes/app.js";
 
 assertConfig();
 
@@ -55,7 +56,7 @@ api.get("/health", async (_req, res) => {
   }
 });
 
-api.use(authRoutes, userRoutes, catalogueRoutes, circulationRoutes, adminRoutes, fileRoutes, reportRoutes);
+api.use(authRoutes, userRoutes, catalogueRoutes, circulationRoutes, adminRoutes, fileRoutes, reportRoutes, appRoutes);
 
 // Fichiers déposés : jamais exécutés, uniquement images et PDF
 api.use("/uploads", (req, res, next) => {

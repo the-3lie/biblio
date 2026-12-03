@@ -45,6 +45,12 @@ Les droits sont vérifiés par l'API. Détail et analyse de sécurité : [SECURI
 
 **Mettre à jour une base Neon existante** : coller `mise-a-jour-neon-v3.sql` (généré par `node scripts/generer-maj-neon.mjs` dans `api/`) dans le SQL Editor de Neon.
 
+## Mises à jour de l'appli Android (sans désinstaller)
+
+- L'APK est signé avec **une clé fixe** (secrets GitHub `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) : chaque nouvel APK s'installe par-dessus l'ancien.
+- **Petite modification** (écrans, textes, corrections) : `git push` sans changer la version → mise à jour à distance (EAS Update, secret `EXPO_TOKEN`), appliquée toute seule sur les téléphones.
+- **Nouvelle version** (nouveau module natif, permission…) : augmenter `"version"` dans `etudiant/app.json` puis `git push` → APK publié dans *Releases* ; l'appli propose « Mettre à jour » et l'installe par-dessus.
+
 ## 1. Créer la base Neon (5 minutes)
 
 1. Créez un compte sur <https://neon.tech> puis un projet (région la plus proche : *AWS Europe (Frankfurt)*).

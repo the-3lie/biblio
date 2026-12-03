@@ -6,3 +6,8 @@ api/uploads/
 etudiant/android/
 etudiant/ios/
 etudiant/.expo/
+
+# Clé de signature Android : jamais dans le dépôt
+*.keystore
+*.jks
+secrets-github.txt
