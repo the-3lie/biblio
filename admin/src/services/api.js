@@ -112,6 +112,11 @@ export const api = {
   createDocument: (data) => request("catalogue", json("POST", data)),
   updateDocument: (data) => request("catalogue", json("PUT", data)),
   deleteDocument: (id) => request(`catalogue?id=${id}`, { method: "DELETE" }),
+  // Aide au catalogage : fiche du livre sur Internet (résumé, éditeur…) et éditeurs du monde entier
+  lookupBook: (params) => request(`lookup/livre${qs(params)}`),
+  searchPublishers: (q) => request(`lookup/editeurs${qs({ q })}`),
+  importWorldPublishers: () => request("lookup/editeurs/import-monde", { method: "POST" }),
+  getWorldPublishersImport: () => request("lookup/editeurs/import-monde"),
 
   // Exemplaires
   getCopiesByDocument: (docId) => request(`copies?document_id=${docId}`),

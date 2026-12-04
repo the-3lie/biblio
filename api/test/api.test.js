@@ -335,6 +335,49 @@ test("fichiers : photo, PDF de mémoire, import CSV", async () => {
   assert.equal((await call("GET", "/loans", { token: ch.token })).status, 200);
 });
 
+test("catalogage : nouvelles zones, éditeur ajouté par le bibliothécaire, ajouts du mois", async () => {
+  const pub = await ok("POST", "/taxonomies?type=publishers", { token: lib, body: { nom: `Éditions ${uniq}`, adresse1: "Rue 1", code_postal: "01 BP 2", ville: "Abidjan", site_web: "https://ed.ci" } });
+  assert.ok(pub.id);
+  assert.equal((await call("POST", "/taxonomies?type=publishers", { token: lib, body: { nom: `X${uniq}`, site_web: "javascript:alert(1)" } })).status, 400);
+  assert.equal((await call("POST", "/taxonomies?type=categories", { token: lib, body: { nom: `C${uniq}` } })).status, 403, "les autres référentiels restent réservés à l'administrateur");
+  // Une modification partielle n'efface pas l'adresse
+  await ok("PUT", "/taxonomies?type=publishers", { token: admin, body: { id: pub.id, nom: `Éditions ${uniq}`, ville: "Bouaké" } });
+  const [p] = await ok("GET", `/taxonomies?type=publishers&q=${encodeURIComponent(uniq)}`, { token: lib });
+  assert.equal(p.adresse1, "Rue 1");
+  assert.equal(p.ville, "Bouaké");
+
+  const created = await ok("POST", "/catalogue", { token: lib, body: {
+    titre: `Marketing ${uniq}`, sous_titre: "Théorie et pratique", titre_parallele: "Marketing: theory", auteur: "KOTLER Philip", categorie: "Marketing",
+    indice_dewey: "658.8", cote: "658.8 KOT", nb_pages: "320", format: "24 cm", illustrations: "ill. en coul.", langue: "Anglais",
+    resume: "Résumé", source_resume: "Google Books", editeur: `Éditions ${uniq}`, annee: "",
+  } });
+  const doc = await ok("GET", `/catalogue?id=${created.id}`, { token: lib });
+  assert.equal(doc.sous_titre, "Théorie et pratique");
+  assert.equal(doc.indice_dewey, "658.8");
+  assert.equal(doc.illustrations, "ill. en coul.");
+  assert.equal(doc.format, "24 cm");
+  assert.equal(doc.nb_pages, 320);
+  assert.equal(doc.annee, null, "pas d'année inventée");
+  assert.ok(!doc.localisation, "pas d'emplacement inventé");
+  // Valeurs hors norme refusées
+  await ok("PUT", "/catalogue", { token: lib, body: { ...doc, illustrations: "<b>", indice_dewey: "abc" } });
+  const doc2 = await ok("GET", `/catalogue?id=${created.id}`, { token: lib });
+  assert.equal(doc2.illustrations, "");
+  assert.equal(doc2.indice_dewey, "");
+
+  const mois = new Date().toISOString().slice(0, 7);
+  const { data: duMois } = await call("GET", `/catalogue?mois=${mois}&q=${encodeURIComponent(`Marketing ${uniq}`)}`, { token: lib });
+  assert.equal(duMois.length, 1);
+  const { data: autreMois } = await call("GET", `/catalogue?mois=2001-01&q=${encodeURIComponent(`Marketing ${uniq}`)}`, { token: lib });
+  assert.equal(autreMois.length, 0);
+  const { data: anciens } = await call("GET", "/catalogue?tri=ancien&limit=2", { token: lib });
+  const { data: recents } = await call("GET", "/catalogue?tri=recent&limit=2", { token: lib });
+  assert.ok(new Date(anciens[0].date_ajout) <= new Date(recents[0].date_ajout));
+  // Recherche Internet et import mondial : droits
+  assert.equal((await call("GET", "/lookup/livre?titre=ab", { token: lib })).status, 400);
+  assert.equal((await call("POST", "/lookup/editeurs/import-monde", { token: lib })).status, 403);
+});
+
 test("anti brute-force", async () => {
   const email = `bf.${uniq}@iua.ci`;
   for (let i = 0; i < 5; i++) await call("POST", "/login", { body: { email, password: "x" } });

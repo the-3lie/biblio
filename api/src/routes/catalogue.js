@@ -53,7 +53,7 @@ r.get("/catalogue", ah(async (req, res) => {
   const limit = Math.max(1, Math.min(int(req.query.limit, 200), 500));
   const offset = Math.max(0, int(req.query.offset, 0));
   let sql = `
-    SELECT d.id, d.titre, d.isbn, d.auteur, d.editeur, d.annee, d.langue, d.categorie, d.cote, d.localisation,
+    SELECT d.id, d.titre, d.sous_titre, d.isbn, d.auteur, d.editeur, d.annee, d.langue, d.categorie, d.cote, d.indice_dewey, d.localisation,
            left(d.resume, 400) AS resume, d.mots_cles, d.disponible, d.couleur, d.couverture_url, d.type_document,
            d.nb_pages, d.fichier_numerique, d.date_ajout,
            COUNT(c.id) AS total_copies,
@@ -64,13 +64,18 @@ r.get("/catalogue", ah(async (req, res) => {
   const params = [];
   if (q) {
     sql += ` AND (f_unaccent(d.titre) LIKE f_unaccent(?) OR f_unaccent(d.auteur) LIKE f_unaccent(?) OR coalesce(d.isbn,'') ILIKE ?
-             OR f_unaccent(coalesce(d.editeur,'')) LIKE f_unaccent(?) OR coalesce(d.cote,'') ILIKE ? OR f_unaccent(coalesce(d.mots_cles,'')) LIKE f_unaccent(?))`;
-    params.push(...Array(6).fill(`%${q}%`));
+             OR f_unaccent(coalesce(d.editeur,'')) LIKE f_unaccent(?) OR coalesce(d.cote,'') ILIKE ? OR f_unaccent(coalesce(d.mots_cles,'')) LIKE f_unaccent(?)
+             OR f_unaccent(coalesce(d.sous_titre,'')) LIKE f_unaccent(?) OR f_unaccent(coalesce(d.titre_parallele,'')) LIKE f_unaccent(?))`;
+    params.push(...Array(8).fill(`%${q}%`));
   }
   if (cat && cat !== "Toutes") { sql += " AND d.categorie = ?"; params.push(cat); }
   if (type && type !== "Tous") { sql += " AND d.type_document = ?"; params.push(type); }
   if (req.query.disponible === "1") sql += " AND EXISTS (SELECT 1 FROM document_copies x WHERE x.document_id = d.id AND x.statut = 'disponible')";
-  sql += ` GROUP BY d.id ORDER BY d.date_ajout DESC, d.id DESC LIMIT ${limit} OFFSET ${offset}`;
+  // Ajouts d'un mois donné (AAAA-MM), du plus récent au plus ancien ou l'inverse
+  const mois = /^\d{4}-\d{2}$/.test(str(req.query.mois)) ? str(req.query.mois) : null;
+  if (mois) { sql += " AND d.date_ajout >= ?::date AND d.date_ajout < (?::date + interval '1 month')"; params.push(`${mois}-01`, `${mois}-01`); }
+  const ordre = req.query.tri === "ancien" ? "ASC" : "DESC";
+  sql += ` GROUP BY d.id ORDER BY d.date_ajout ${ordre}, d.id ${ordre} LIMIT ${limit} OFFSET ${offset}`;
 
   const docs = await db.all(sql, params);
   res.setHeader("X-Total-Count", String(docs[0]?.total_count ?? 0));
@@ -82,16 +87,22 @@ r.get("/catalogue", ah(async (req, res) => {
 
 function docFields(d, forUpdate = false) {
   return {
-    titre: str(d.titre),
-    auteur: str(d.auteur),
+    titre: str(d.titre).slice(0, 255),
+    sous_titre: str(d.sous_titre).slice(0, 255),
+    titre_parallele: str(d.titre_parallele).slice(0, 255),
+    auteur: str(d.auteur).slice(0, 255),
     categorie: str(d.categorie, forUpdate ? "" : "Informatique"),
     couleur: safeColor(d.couleur),
     isbn: str(d.isbn),
     editeur: str(d.editeur),
     annee: d.annee === "" || d.annee == null ? null : int(d.annee, null),
     langue: str(d.langue, "Français").slice(0, 50) || "Français",
-    cote: str(d.cote),
-    localisation: str(d.localisation),
+    cote: str(d.cote).slice(0, 50),
+    indice_dewey: /^\d{3}(\.\d{1,6})?$/.test(str(d.indice_dewey)) ? str(d.indice_dewey) : "",
+    localisation: str(d.localisation).slice(0, 100),
+    format: str(d.format).slice(0, 30),
+    illustrations: ["", "ill.", "ill. en coul."].includes(str(d.illustrations)) ? str(d.illustrations) : "",
+    source_resume: str(d.source_resume).slice(0, 50),
     resume: str(d.resume),
     mots_cles: str(d.mots_cles),
     type_document: TYPES_DOC.includes(d.type_document) ? d.type_document : "livre",
@@ -103,14 +114,16 @@ function docFields(d, forUpdate = false) {
 r.post("/catalogue", ah(async (req, res) => {
   requirePermission(req, "catalogue");
   const f = docFields(req.body || {});
-  const nbEx = Math.max(0, Math.min(100, int(req.body?.nb_exemplaires, 2)));
+  const nbEx = Math.max(0, Math.min(100, int(req.body?.nb_exemplaires, 1)));
   if (!f.titre || !f.auteur || !f.categorie) fail("Titre, auteur et catégorie sont obligatoires");
 
   const docId = await tx(async (t) => {
     const id = await t.insert(
-      `INSERT INTO documents (titre, auteur, categorie, couleur, isbn, editeur, annee, langue, cote, localisation, resume, mots_cles, type_document, nb_pages, couverture_url, disponible)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      [f.titre, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue, f.cote, f.localisation, f.resume, f.mots_cles, f.type_document, f.nb_pages, f.couverture_url]
+      `INSERT INTO documents (titre, sous_titre, titre_parallele, auteur, categorie, couleur, isbn, editeur, annee, langue, cote, indice_dewey, localisation,
+                              resume, source_resume, mots_cles, type_document, nb_pages, format, illustrations, couverture_url, disponible)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [f.titre, f.sous_titre, f.titre_parallele, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue, f.cote, f.indice_dewey, f.localisation,
+       f.resume, f.source_resume, f.mots_cles, f.type_document, f.nb_pages, f.format, f.illustrations, f.couverture_url]
     );
     // Génération automatique des exemplaires physiques
     for (let i = 1; i <= nbEx; i++) {
@@ -131,9 +144,12 @@ r.put("/catalogue", ah(async (req, res) => {
   if (!id || !f.titre || !f.auteur || !f.categorie) fail("Champs obligatoires manquants");
   // La disponibilité ne se saisit pas : elle découle de l'état des exemplaires
   const n = await db.run(
-    `UPDATE documents SET titre = ?, auteur = ?, categorie = ?, couleur = ?, isbn = ?, editeur = ?, annee = ?, langue = ?, cote = ?, localisation = ?,
-       resume = ?, mots_cles = ?, type_document = ?, nb_pages = ?, couverture_url = ? WHERE id = ?`,
-    [f.titre, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue, f.cote, f.localisation, f.resume, f.mots_cles, f.type_document, f.nb_pages, f.couverture_url, id]
+    `UPDATE documents SET titre = ?, sous_titre = ?, titre_parallele = ?, auteur = ?, categorie = ?, couleur = ?, isbn = ?, editeur = ?, annee = ?, langue = ?,
+       cote = ?, indice_dewey = ?, localisation = ?, resume = ?, source_resume = ?, mots_cles = ?, type_document = ?, nb_pages = ?, format = ?,
+       illustrations = ?, couverture_url = ? WHERE id = ?`,
+    [f.titre, f.sous_titre, f.titre_parallele, f.auteur, f.categorie, f.couleur, f.isbn, f.editeur, f.annee, f.langue,
+     f.cote, f.indice_dewey, f.localisation, f.resume, f.source_resume, f.mots_cles, f.type_document, f.nb_pages, f.format,
+     f.illustrations, f.couverture_url, id]
   );
   if (!n) fail("Document introuvable", 404);
   await refreshDocumentAvailability(db, id);
@@ -236,14 +252,14 @@ r.delete("/copies", ah(async (req, res) => {
 const TAXO = {
   categories: ["code", "description"],
   authors: ["biographie", "nationalite"],
-  publishers: ["ville", "pays"],
+  publishers: ["ville", "pays", "adresse1", "adresse2", "code_postal", "site_web", "wikidata"],
   locations: ["batiment", "salle", "rayon", "etagere"],
 };
 
 r.all("/taxonomies", ah(async (req, res) => {
   if (req.method === "GET" && req.query.all !== undefined) {
     const [categories, authors, publishers, locations] = await Promise.all(
-      Object.keys(TAXO).map((t) => db.all(`SELECT * FROM ${t} ORDER BY nom ASC`))
+      Object.keys(TAXO).map((t) => db.all(`SELECT * FROM ${t} ORDER BY nom ASC${t === "publishers" ? " LIMIT 1000" : ""}`))
     );
     return res.json({ categories, authors, publishers, locations });
   }
@@ -251,11 +267,25 @@ r.all("/taxonomies", ah(async (req, res) => {
   if (!TAXO[type]) fail("Type non supporté");
   const cols = TAXO[type];
 
-  if (req.method === "GET") return res.json(await db.all(`SELECT * FROM ${type} ORDER BY nom ASC`));
+  if (req.method === "GET") {
+    // Les éditeurs peuvent être des dizaines de milliers (répertoire mondial) : recherche + limite
+    if (type === "publishers") {
+      const q = str(req.query.q);
+      return res.json(await db.all(
+        `SELECT * FROM publishers ${q ? "WHERE f_unaccent(nom) LIKE f_unaccent(?) OR f_unaccent(coalesce(pays,'')) LIKE f_unaccent(?)" : ""} ORDER BY nom ASC LIMIT 500`,
+        q ? [`%${q}%`, `%${q}%`] : []
+      ));
+    }
+    return res.json(await db.all(`SELECT * FROM ${type} ORDER BY nom ASC`));
+  }
 
-  // Le bibliothécaire consulte les référentiels (codes des catégories pour la cote) ; seul l'administrateur les modifie
-  requireAdmin(req);
+  // Le bibliothécaire consulte les référentiels (codes des catégories pour la cote) ; seul l'administrateur les modifie.
+  // Exception : en cataloguant, le bibliothécaire peut créer un éditeur absent de la liste.
+  if (req.method === "POST" && type === "publishers") requirePermission(req, "catalogue");
+  else requireAdmin(req);
   const d = req.body || {};
+  if (d.site_web !== undefined && str(d.site_web) && !/^https?:\/\/[^\s"'<>]+$/i.test(str(d.site_web))) fail("Site web invalide : il doit commencer par https://");
+  if (d.wikidata !== undefined && str(d.wikidata) && !/^Q\d+$/.test(str(d.wikidata))) fail("Identifiant Wikidata invalide");
   if (req.method === "POST") {
     const nom = str(d.nom);
     if (!nom) fail("Le nom est requis");
@@ -267,7 +297,9 @@ r.all("/taxonomies", ah(async (req, res) => {
   if (req.method === "PUT") {
     const id = int(d.id, null), nom = str(d.nom);
     if (!id || !nom) fail("ID et nom requis");
-    await db.run(`UPDATE ${type} SET nom = ?, ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, [nom, ...cols.map((c) => str(d[c])), id]);
+    // On ne modifie que les champs envoyés : un formulaire partiel n'efface pas le reste (adresse de l'éditeur…)
+    const sent = cols.filter((c) => d[c] !== undefined);
+    await db.run(`UPDATE ${type} SET ${["nom", ...sent].map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, [nom, ...sent.map((c) => str(d[c])), id]);
     await logActivity(db, req, `Modification taxonomie (${type}) : "${nom}"`, { cibleType: type, cibleId: id });
     return res.json({ success: true });
   }

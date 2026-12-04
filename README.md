@@ -45,6 +45,19 @@ Les droits sont vérifiés par l'API. Détail et analyse de sécurité : [SECURI
 
 **Mettre à jour une base Neon existante** : coller `mise-a-jour-neon-v3.sql` (généré par `node scripts/generer-maj-neon.mjs` dans `api/`) dans le SQL Editor de Neon.
 
+## Cataloguer un livre (version 3.1)
+
+Le formulaire « Ajouter un document » suit l'ordre d'une notice de bibliothèque :
+
+- **ISBN et « Rechercher sur Internet »** : l'API interroge Google Books puis Open Library et remplit les champs vides (résumé, sous-titre, éditeur, année, pages). Rien de ce qui est déjà saisi n'est écrasé. La recherche part aussi toute seule quand on quitte le champ titre d'une nouvelle notice. Facultatif : une clé `GOOGLE_BOOKS_API_KEY` dans les variables de Render (sans clé, Google limite le nombre de recherches par jour).
+- **Titres** : titre propre, sous-titre, titre parallèle (le titre dans une autre langue), type de document.
+- **Éditeur** : suggestions pendant la frappe, depuis la base puis le répertoire mondial (Wikidata). S'il n'existe nulle part : « Ajouter … comme nouvel éditeur » (nom, adresse 1, adresse 2, CP, ville, pays, site web). Le bibliothécaire peut créer un éditeur ; les autres référentiels restent réservés à l'administrateur.
+- **Cote SIGB (classification de Dewey)** : on choisit le sujet (marketing → 658.8, communication → 302.2, informatique → 004…) et la cote se calcule : indice + 3 lettres du nom de l'auteur (ex. `658.8 KOT`). Elle reste modifiable. Chaque exemplaire garde son code-barres.
+- **Description physique** : collation (pages), format (hauteur en cm), illustrations (`ill.` noir et blanc, `ill. en coul.`), langue.
+- **Ajouts par mois** : la liste se filtre par mois d'ajout et se trie du plus récent au plus ancien ou l'inverse.
+
+**Répertoire mondial des éditeurs** : dans Référentiels → Maisons d'édition, l'administrateur clique « Importer les éditeurs du monde ». Le serveur ajoute plusieurs milliers d'éditeurs (Côte d'Ivoire et Afrique francophone d'abord, puis France, Belgique, Canada, Royaume-Uni, États-Unis…) en quelques minutes, sans rien effacer.
+
 ## Mises à jour de l'appli Android (sans désinstaller)
 
 - L'APK est signé avec **une clé fixe** (secrets GitHub `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) : chaque nouvel APK s'installe par-dessus l'ancien.

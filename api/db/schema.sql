@@ -91,7 +91,12 @@ CREATE TABLE IF NOT EXISTS publishers (
   id    SERIAL PRIMARY KEY,
   nom   VARCHAR(255) NOT NULL UNIQUE,
   ville VARCHAR(100),
-  pays  VARCHAR(100) DEFAULT 'Côte d''Ivoire'
+  pays  VARCHAR(100) DEFAULT 'Côte d''Ivoire',
+  adresse1    VARCHAR(255),
+  adresse2    VARCHAR(255),
+  code_postal VARCHAR(20),
+  site_web    VARCHAR(255),
+  wikidata    VARCHAR(20)      -- identifiant Wikidata quand l'éditeur vient de la recherche mondiale
 );
 
 CREATE TABLE IF NOT EXISTS locations (
@@ -107,14 +112,17 @@ CREATE TABLE IF NOT EXISTS locations (
 CREATE TABLE IF NOT EXISTS documents (
   id                SERIAL PRIMARY KEY,
   titre             VARCHAR(255) NOT NULL,
+  sous_titre        VARCHAR(255),
+  titre_parallele   VARCHAR(255),   -- titre dans une autre langue
   isbn              VARCHAR(50),
   auteur            VARCHAR(255) NOT NULL,
   editeur           VARCHAR(255),
-  annee             INTEGER DEFAULT 2024,
+  annee             INTEGER,
   langue            VARCHAR(50) NOT NULL DEFAULT 'Français',
   categorie         VARCHAR(100) NOT NULL,
   cote              VARCHAR(50),
-  localisation      VARCHAR(100) DEFAULT 'Rayon B — Étagère 4',
+  indice_dewey      VARCHAR(20),    -- classement par sujet (Dewey) : 658.8 marketing, 004 informatique…
+  localisation      VARCHAR(100),
   resume            TEXT,
   mots_cles         VARCHAR(255),
   disponible        SMALLINT NOT NULL DEFAULT 1,
@@ -122,11 +130,15 @@ CREATE TABLE IF NOT EXISTS documents (
   couverture_url    VARCHAR(255),
   type_document     VARCHAR(20) NOT NULL DEFAULT 'livre'
                     CHECK (type_document IN ('livre','memoire','these','revue','cours')),
-  nb_pages          INTEGER DEFAULT 320,
+  nb_pages          INTEGER,        -- collation : nombre de pages
+  format            VARCHAR(30),    -- hauteur du livre, ex. « 24 cm »
+  illustrations     VARCHAR(30),    -- « ill. » (noir et blanc), « ill. en coul. » ou vide
+  source_resume     VARCHAR(50),    -- d'où vient le résumé (Google Books, Open Library…)
   fichier_numerique VARCHAR(255),
   date_ajout        TIMESTAMP(0) NOT NULL DEFAULT app_now()
 );
 CREATE INDEX IF NOT EXISTS idx_documents_categorie ON documents (categorie);
+CREATE INDEX IF NOT EXISTS idx_documents_date_ajout ON documents (date_ajout DESC);
 
 -- ---------------------------------------------------------------- Exemplaires
 CREATE TABLE IF NOT EXISTS document_copies (
@@ -258,7 +270,7 @@ CREATE TABLE IF NOT EXISTS pmb_import_map (
 );
 
 -- =====================================================================
---  Mise à niveau d'une base existante (générée depuis les tables ci-dessus)
+--  Mise à niveau d'une base existante (bloc généré par scripts/generer-maj-schema.py)
 --  Une base créée par un ancien script ou par un autre outil peut avoir des tables
 --  incomplètes : « CREATE TABLE IF NOT EXISTS » ne les modifie pas. On ajoute donc
 --  les colonnes manquantes, on remet les valeurs par défaut et on retire les
@@ -266,20 +278,29 @@ CREATE TABLE IF NOT EXISTS pmb_import_map (
 -- =====================================================================
 -- users
 ALTER TABLE users ADD COLUMN IF NOT EXISTS nom VARCHAR(255);
+ALTER TABLE users ALTER COLUMN nom DROP DEFAULT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS prenom VARCHAR(100);
+ALTER TABLE users ALTER COLUMN prenom DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN prenom DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+ALTER TABLE users ALTER COLUMN email DROP DEFAULT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telephone VARCHAR(50);
+ALTER TABLE users ALTER COLUMN telephone DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN telephone DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS matricule VARCHAR(50);
+ALTER TABLE users ALTER COLUMN matricule DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN matricule DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS filiere VARCHAR(100);
+ALTER TABLE users ALTER COLUMN filiere DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN filiere DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS classe VARCHAR(100);
+ALTER TABLE users ALTER COLUMN classe DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN classe DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS photo VARCHAR(255);
+ALTER TABLE users ALTER COLUMN photo DROP DEFAULT;
 ALTER TABLE users ALTER COLUMN photo DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mot_de_passe VARCHAR(255);
+ALTER TABLE users ALTER COLUMN mot_de_passe DROP DEFAULT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'adherent';
 ALTER TABLE users ALTER COLUMN role SET DEFAULT 'adherent';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS statut VARCHAR(20) DEFAULT 'actif';
@@ -292,77 +313,132 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS mdp_provisoire SMALLINT DEFAULT 0;
 ALTER TABLE users ALTER COLUMN mdp_provisoire SET DEFAULT 0;
 -- activity_logs
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE activity_logs ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS user_name VARCHAR(255);
+ALTER TABLE activity_logs ALTER COLUMN user_name DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN user_name DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS user_role VARCHAR(50);
+ALTER TABLE activity_logs ALTER COLUMN user_role DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN user_role DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS action VARCHAR(255);
+ALTER TABLE activity_logs ALTER COLUMN action DROP DEFAULT;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS cible_type VARCHAR(100);
+ALTER TABLE activity_logs ALTER COLUMN cible_type DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN cible_type DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS cible_id INTEGER;
+ALTER TABLE activity_logs ALTER COLUMN cible_id DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN cible_id DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS details TEXT;
+ALTER TABLE activity_logs ALTER COLUMN details DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN details DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45);
+ALTER TABLE activity_logs ALTER COLUMN ip_address DROP DEFAULT;
 ALTER TABLE activity_logs ALTER COLUMN ip_address DROP NOT NULL;
 ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS date TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE activity_logs ALTER COLUMN date SET DEFAULT app_now();
 -- login_attempts
 ALTER TABLE login_attempts ADD COLUMN IF NOT EXISTS ip_address VARCHAR(45);
+ALTER TABLE login_attempts ALTER COLUMN ip_address DROP DEFAULT;
 ALTER TABLE login_attempts ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+ALTER TABLE login_attempts ALTER COLUMN email DROP DEFAULT;
 ALTER TABLE login_attempts ADD COLUMN IF NOT EXISTS date TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE login_attempts ALTER COLUMN date SET DEFAULT app_now();
 -- categories
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS nom VARCHAR(100);
+ALTER TABLE categories ALTER COLUMN nom DROP DEFAULT;
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS code VARCHAR(50);
+ALTER TABLE categories ALTER COLUMN code DROP DEFAULT;
 ALTER TABLE categories ALTER COLUMN code DROP NOT NULL;
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE categories ALTER COLUMN description DROP DEFAULT;
 ALTER TABLE categories ALTER COLUMN description DROP NOT NULL;
 -- authors
 ALTER TABLE authors ADD COLUMN IF NOT EXISTS nom VARCHAR(255);
+ALTER TABLE authors ALTER COLUMN nom DROP DEFAULT;
 ALTER TABLE authors ADD COLUMN IF NOT EXISTS biographie TEXT;
+ALTER TABLE authors ALTER COLUMN biographie DROP DEFAULT;
 ALTER TABLE authors ALTER COLUMN biographie DROP NOT NULL;
 ALTER TABLE authors ADD COLUMN IF NOT EXISTS nationalite VARCHAR(100);
+ALTER TABLE authors ALTER COLUMN nationalite DROP DEFAULT;
 ALTER TABLE authors ALTER COLUMN nationalite DROP NOT NULL;
 -- publishers
 ALTER TABLE publishers ADD COLUMN IF NOT EXISTS nom VARCHAR(255);
+ALTER TABLE publishers ALTER COLUMN nom DROP DEFAULT;
 ALTER TABLE publishers ADD COLUMN IF NOT EXISTS ville VARCHAR(100);
+ALTER TABLE publishers ALTER COLUMN ville DROP DEFAULT;
 ALTER TABLE publishers ALTER COLUMN ville DROP NOT NULL;
 ALTER TABLE publishers ADD COLUMN IF NOT EXISTS pays VARCHAR(100) DEFAULT 'Côte d''Ivoire';
 ALTER TABLE publishers ALTER COLUMN pays SET DEFAULT 'Côte d''Ivoire';
 ALTER TABLE publishers ALTER COLUMN pays DROP NOT NULL;
+ALTER TABLE publishers ADD COLUMN IF NOT EXISTS adresse1 VARCHAR(255);
+ALTER TABLE publishers ALTER COLUMN adresse1 DROP DEFAULT;
+ALTER TABLE publishers ALTER COLUMN adresse1 DROP NOT NULL;
+ALTER TABLE publishers ADD COLUMN IF NOT EXISTS adresse2 VARCHAR(255);
+ALTER TABLE publishers ALTER COLUMN adresse2 DROP DEFAULT;
+ALTER TABLE publishers ALTER COLUMN adresse2 DROP NOT NULL;
+ALTER TABLE publishers ADD COLUMN IF NOT EXISTS code_postal VARCHAR(20);
+ALTER TABLE publishers ALTER COLUMN code_postal DROP DEFAULT;
+ALTER TABLE publishers ALTER COLUMN code_postal DROP NOT NULL;
+ALTER TABLE publishers ADD COLUMN IF NOT EXISTS site_web VARCHAR(255);
+ALTER TABLE publishers ALTER COLUMN site_web DROP DEFAULT;
+ALTER TABLE publishers ALTER COLUMN site_web DROP NOT NULL;
+ALTER TABLE publishers ADD COLUMN IF NOT EXISTS wikidata VARCHAR(20);
+ALTER TABLE publishers ALTER COLUMN wikidata DROP DEFAULT;
+ALTER TABLE publishers ALTER COLUMN wikidata DROP NOT NULL;
 -- locations
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS nom VARCHAR(150);
+ALTER TABLE locations ALTER COLUMN nom DROP DEFAULT;
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS batiment VARCHAR(100);
+ALTER TABLE locations ALTER COLUMN batiment DROP DEFAULT;
 ALTER TABLE locations ALTER COLUMN batiment DROP NOT NULL;
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS salle VARCHAR(100);
+ALTER TABLE locations ALTER COLUMN salle DROP DEFAULT;
 ALTER TABLE locations ALTER COLUMN salle DROP NOT NULL;
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS rayon VARCHAR(50);
+ALTER TABLE locations ALTER COLUMN rayon DROP DEFAULT;
 ALTER TABLE locations ALTER COLUMN rayon DROP NOT NULL;
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS etagere VARCHAR(50);
+ALTER TABLE locations ALTER COLUMN etagere DROP DEFAULT;
 ALTER TABLE locations ALTER COLUMN etagere DROP NOT NULL;
 -- documents
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS titre VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN titre DROP DEFAULT;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS sous_titre VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN sous_titre DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN sous_titre DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS titre_parallele VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN titre_parallele DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN titre_parallele DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS isbn VARCHAR(50);
+ALTER TABLE documents ALTER COLUMN isbn DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN isbn DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS auteur VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN auteur DROP DEFAULT;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS editeur VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN editeur DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN editeur DROP NOT NULL;
-ALTER TABLE documents ADD COLUMN IF NOT EXISTS annee INTEGER DEFAULT 2024;
-ALTER TABLE documents ALTER COLUMN annee SET DEFAULT 2024;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS annee INTEGER;
+ALTER TABLE documents ALTER COLUMN annee DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN annee DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS langue VARCHAR(50) DEFAULT 'Français';
 ALTER TABLE documents ALTER COLUMN langue SET DEFAULT 'Français';
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS categorie VARCHAR(100);
+ALTER TABLE documents ALTER COLUMN categorie DROP DEFAULT;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS cote VARCHAR(50);
+ALTER TABLE documents ALTER COLUMN cote DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN cote DROP NOT NULL;
-ALTER TABLE documents ADD COLUMN IF NOT EXISTS localisation VARCHAR(100) DEFAULT 'Rayon B — Étagère 4';
-ALTER TABLE documents ALTER COLUMN localisation SET DEFAULT 'Rayon B — Étagère 4';
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS indice_dewey VARCHAR(20);
+ALTER TABLE documents ALTER COLUMN indice_dewey DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN indice_dewey DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS localisation VARCHAR(100);
+ALTER TABLE documents ALTER COLUMN localisation DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN localisation DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS resume TEXT;
+ALTER TABLE documents ALTER COLUMN resume DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN resume DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS mots_cles VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN mots_cles DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN mots_cles DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS disponible SMALLINT DEFAULT 1;
 ALTER TABLE documents ALTER COLUMN disponible SET DEFAULT 1;
@@ -370,19 +446,32 @@ ALTER TABLE documents ADD COLUMN IF NOT EXISTS couleur VARCHAR(50) DEFAULT '#101
 ALTER TABLE documents ALTER COLUMN couleur SET DEFAULT '#101B33';
 ALTER TABLE documents ALTER COLUMN couleur DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS couverture_url VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN couverture_url DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN couverture_url DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS type_document VARCHAR(20) DEFAULT 'livre';
 ALTER TABLE documents ALTER COLUMN type_document SET DEFAULT 'livre';
-ALTER TABLE documents ADD COLUMN IF NOT EXISTS nb_pages INTEGER DEFAULT 320;
-ALTER TABLE documents ALTER COLUMN nb_pages SET DEFAULT 320;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS nb_pages INTEGER;
+ALTER TABLE documents ALTER COLUMN nb_pages DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN nb_pages DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS format VARCHAR(30);
+ALTER TABLE documents ALTER COLUMN format DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN format DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS illustrations VARCHAR(30);
+ALTER TABLE documents ALTER COLUMN illustrations DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN illustrations DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS source_resume VARCHAR(50);
+ALTER TABLE documents ALTER COLUMN source_resume DROP DEFAULT;
+ALTER TABLE documents ALTER COLUMN source_resume DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS fichier_numerique VARCHAR(255);
+ALTER TABLE documents ALTER COLUMN fichier_numerique DROP DEFAULT;
 ALTER TABLE documents ALTER COLUMN fichier_numerique DROP NOT NULL;
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS date_ajout TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE documents ALTER COLUMN date_ajout SET DEFAULT app_now();
 -- document_copies
 ALTER TABLE document_copies ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE document_copies ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE document_copies ADD COLUMN IF NOT EXISTS code_barre VARCHAR(100);
+ALTER TABLE document_copies ALTER COLUMN code_barre DROP DEFAULT;
 ALTER TABLE document_copies ADD COLUMN IF NOT EXISTS numero_exemplaire INTEGER DEFAULT 1;
 ALTER TABLE document_copies ALTER COLUMN numero_exemplaire SET DEFAULT 1;
 ALTER TABLE document_copies ADD COLUMN IF NOT EXISTS etat VARCHAR(10) DEFAULT 'bon';
@@ -393,45 +482,62 @@ ALTER TABLE document_copies ADD COLUMN IF NOT EXISTS date_acquisition TIMESTAMP(
 ALTER TABLE document_copies ALTER COLUMN date_acquisition SET DEFAULT app_now();
 -- loans
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE loans ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS copy_id INTEGER;
+ALTER TABLE loans ALTER COLUMN copy_id DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN copy_id DROP NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE loans ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS date_emprunt TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE loans ALTER COLUMN date_emprunt SET DEFAULT app_now();
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS date_retour_prevue TIMESTAMP(0);
+ALTER TABLE loans ALTER COLUMN date_retour_prevue DROP DEFAULT;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS date_retour_reelle TIMESTAMP(0);
+ALTER TABLE loans ALTER COLUMN date_retour_reelle DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN date_retour_reelle DROP NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS statut VARCHAR(15) DEFAULT 'en_cours';
 ALTER TABLE loans ALTER COLUMN statut SET DEFAULT 'en_cours';
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS renouvellements_count INTEGER DEFAULT 0;
 ALTER TABLE loans ALTER COLUMN renouvellements_count SET DEFAULT 0;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS notes VARCHAR(255);
+ALTER TABLE loans ALTER COLUMN notes DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN notes DROP NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS retour_declare TIMESTAMP(0);
+ALTER TABLE loans ALTER COLUMN retour_declare DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN retour_declare DROP NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS remis_par INTEGER;
+ALTER TABLE loans ALTER COLUMN remis_par DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN remis_par DROP NOT NULL;
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS recu_par INTEGER;
+ALTER TABLE loans ALTER COLUMN recu_par DROP DEFAULT;
 ALTER TABLE loans ALTER COLUMN recu_par DROP NOT NULL;
 -- borrow_requests
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE borrow_requests ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE borrow_requests ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS date_demande TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE borrow_requests ALTER COLUMN date_demande SET DEFAULT app_now();
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS statut VARCHAR(15) DEFAULT 'en_attente';
 ALTER TABLE borrow_requests ALTER COLUMN statut SET DEFAULT 'en_attente';
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS motif_refus VARCHAR(255);
+ALTER TABLE borrow_requests ALTER COLUMN motif_refus DROP DEFAULT;
 ALTER TABLE borrow_requests ALTER COLUMN motif_refus DROP NOT NULL;
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS date_traitement TIMESTAMP(0);
+ALTER TABLE borrow_requests ALTER COLUMN date_traitement DROP DEFAULT;
 ALTER TABLE borrow_requests ALTER COLUMN date_traitement DROP NOT NULL;
 ALTER TABLE borrow_requests ADD COLUMN IF NOT EXISTS bibliothecaire_id INTEGER;
+ALTER TABLE borrow_requests ALTER COLUMN bibliothecaire_id DROP DEFAULT;
 ALTER TABLE borrow_requests ALTER COLUMN bibliothecaire_id DROP NOT NULL;
 -- reservations
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE reservations ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE reservations ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS date_reservation TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE reservations ALTER COLUMN date_reservation SET DEFAULT app_now();
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS date_expiration TIMESTAMP(0);
+ALTER TABLE reservations ALTER COLUMN date_expiration DROP DEFAULT;
 ALTER TABLE reservations ALTER COLUMN date_expiration DROP NOT NULL;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS rang_file INTEGER DEFAULT 1;
 ALTER TABLE reservations ALTER COLUMN rang_file SET DEFAULT 1;
@@ -439,12 +545,17 @@ ALTER TABLE reservations ADD COLUMN IF NOT EXISTS statut VARCHAR(15) DEFAULT 'en
 ALTER TABLE reservations ALTER COLUMN statut SET DEFAULT 'en_attente';
 -- digital_resources
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE digital_resources ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN document_id DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS titre VARCHAR(255);
+ALTER TABLE digital_resources ALTER COLUMN titre DROP DEFAULT;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS auteur VARCHAR(255);
+ALTER TABLE digital_resources ALTER COLUMN auteur DROP DEFAULT;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS directeur_recherche VARCHAR(255);
+ALTER TABLE digital_resources ALTER COLUMN directeur_recherche DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN directeur_recherche DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS filiere VARCHAR(150);
+ALTER TABLE digital_resources ALTER COLUMN filiere DROP DEFAULT;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS cycle VARCHAR(20) DEFAULT 'Master';
 ALTER TABLE digital_resources ALTER COLUMN cycle SET DEFAULT 'Master';
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS annee_academique VARCHAR(20) DEFAULT '2023-2024';
@@ -456,12 +567,16 @@ ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS note_mention VARCHAR(50) 
 ALTER TABLE digital_resources ALTER COLUMN note_mention SET DEFAULT 'Très Bien';
 ALTER TABLE digital_resources ALTER COLUMN note_mention DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS resume TEXT;
+ALTER TABLE digital_resources ALTER COLUMN resume DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN resume DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS mots_cles VARCHAR(255);
+ALTER TABLE digital_resources ALTER COLUMN mots_cles DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN mots_cles DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS fichier_path VARCHAR(255);
+ALTER TABLE digital_resources ALTER COLUMN fichier_path DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN fichier_path DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS contenu_texte TEXT;
+ALTER TABLE digital_resources ALTER COLUMN contenu_texte DROP DEFAULT;
 ALTER TABLE digital_resources ALTER COLUMN contenu_texte DROP NOT NULL;
 ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS telechargeable SMALLINT DEFAULT 1;
 ALTER TABLE digital_resources ALTER COLUMN telechargeable SET DEFAULT 1;
@@ -473,13 +588,18 @@ ALTER TABLE digital_resources ADD COLUMN IF NOT EXISTS date_publication TIMESTAM
 ALTER TABLE digital_resources ALTER COLUMN date_publication SET DEFAULT app_now();
 -- favorites
 ALTER TABLE favorites ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE favorites ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE favorites ADD COLUMN IF NOT EXISTS document_id INTEGER;
+ALTER TABLE favorites ALTER COLUMN document_id DROP DEFAULT;
 ALTER TABLE favorites ADD COLUMN IF NOT EXISTS date_ajout TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE favorites ALTER COLUMN date_ajout SET DEFAULT app_now();
 -- notifications
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE notifications ALTER COLUMN user_id DROP DEFAULT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS titre VARCHAR(255);
+ALTER TABLE notifications ALTER COLUMN titre DROP DEFAULT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS message TEXT;
+ALTER TABLE notifications ALTER COLUMN message DROP DEFAULT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS type VARCHAR(15) DEFAULT 'systeme';
 ALTER TABLE notifications ALTER COLUMN type SET DEFAULT 'systeme';
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS lu SMALLINT DEFAULT 0;
@@ -488,13 +608,20 @@ ALTER TABLE notifications ADD COLUMN IF NOT EXISTS date_creation TIMESTAMP(0) DE
 ALTER TABLE notifications ALTER COLUMN date_creation SET DEFAULT app_now();
 -- settings
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS cle VARCHAR(50);
+ALTER TABLE settings ALTER COLUMN cle DROP DEFAULT;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS valeur VARCHAR(255);
+ALTER TABLE settings ALTER COLUMN valeur DROP DEFAULT;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS description VARCHAR(255);
+ALTER TABLE settings ALTER COLUMN description DROP DEFAULT;
 ALTER TABLE settings ALTER COLUMN description DROP NOT NULL;
 -- pmb_import_map
 ALTER TABLE pmb_import_map ADD COLUMN IF NOT EXISTS entite VARCHAR(30);
+ALTER TABLE pmb_import_map ALTER COLUMN entite DROP DEFAULT;
 ALTER TABLE pmb_import_map ADD COLUMN IF NOT EXISTS base VARCHAR(64);
+ALTER TABLE pmb_import_map ALTER COLUMN base DROP DEFAULT;
 ALTER TABLE pmb_import_map ADD COLUMN IF NOT EXISTS pmb_id INTEGER;
+ALTER TABLE pmb_import_map ALTER COLUMN pmb_id DROP DEFAULT;
 ALTER TABLE pmb_import_map ADD COLUMN IF NOT EXISTS new_id INTEGER;
+ALTER TABLE pmb_import_map ALTER COLUMN new_id DROP DEFAULT;
 ALTER TABLE pmb_import_map ADD COLUMN IF NOT EXISTS date_import TIMESTAMP(0) DEFAULT app_now();
 ALTER TABLE pmb_import_map ALTER COLUMN date_import SET DEFAULT app_now();

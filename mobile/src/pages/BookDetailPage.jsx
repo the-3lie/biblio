@@ -181,6 +181,7 @@ export default function BookDetailPage() {
           <div className="pb-1 min-w-0">
             {book.type_document !== "livre" && <p className="text-sm font-semibold text-brand mb-1">{TYPE_LABELS[book.type_document]}</p>}
             <h1 className="text-[22px] font-bold leading-tight">{book.titre}</h1>
+            {book.sous_titre && <p className="mt-0.5 text-[15px] leading-snug">{book.sous_titre}</p>}
             <p className="mt-1 text-muted">{book.auteur}</p>
             <Availability book={book} className="mt-3" />
           </div>
@@ -230,7 +231,7 @@ export default function BookDetailPage() {
             <Fact label="Éditeur" value={book.editeur} />
             <Fact label="Année" value={book.annee} />
             <Fact label="Langue" value={book.langue} />
-            <Fact label="Pages" value={book.nb_pages} />
+            <Fact label="Pages" value={book.nb_pages ? [`${book.nb_pages} p.`, book.illustrations, book.format].filter(Boolean).join(" ; ") : null} />
             <Fact label="ISBN" value={book.isbn} />
             <Fact label="Domaine" value={book.categorie} />
             <Fact label="Exemplaires" value={Number(book.total_copies) > 0 ? `${book.copies_disponibles} disponible${book.copies_disponibles > 1 ? "s" : ""} sur ${book.total_copies}` : null} />

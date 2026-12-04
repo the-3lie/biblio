@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Layers, Plus, Edit, Trash2, X, MapPin, BookOpen, Users, Bookmark } from "lucide-react";
+import { Layers, Plus, Edit, Trash2, X, MapPin, BookOpen, Users, Bookmark, Globe, Search, Loader2 } from "lucide-react";
 import api from "../../services/api";
 import { showToast } from "../../components/common/Toast";
 import { useAuth } from "../../context/AuthContext";
@@ -11,15 +11,53 @@ export default function TaxonomyPage() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState({ id: null, nom: "", code: "", description: "", ville: "", salle: "", rayon: "" });
+  const [q, setQ] = useState("");
+  const [world, setWorld] = useState(null); // avancement de l'import du répertoire mondial des éditeurs
 
   useEffect(() => {
-    loadTaxonomies();
-  }, [currentTab]);
+    const t = setTimeout(() => loadTaxonomies(), currentTab === "publishers" ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [currentTab, q]);
+
+  // Suivi de l'import mondial tant qu'il tourne
+  useEffect(() => {
+    if (!isAdmin || currentTab !== "publishers") return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const j = await api.getWorldPublishersImport();
+        if (stop) return;
+        setWorld(j);
+        if (j.running) setTimeout(tick, 3000);
+        else if (j.fin) loadTaxonomies();
+      } catch { /* ignore */ }
+    };
+    tick();
+    return () => { stop = true; };
+  }, [currentTab, isAdmin]);
+
+  const startWorldImport = async () => {
+    if (!confirm("Ajouter au référentiel les maisons d'édition du monde entier (source : Wikidata) ? L'opération prend quelques minutes et n'efface rien.")) return;
+    try {
+      setWorld(await api.importWorldPublishers());
+      const poll = async () => {
+        const j = await api.getWorldPublishersImport();
+        setWorld(j);
+        if (j.running) setTimeout(poll, 3000);
+        else { loadTaxonomies(); showToast(`${j.ajoutes} éditeur(s) ajouté(s)`, "success"); }
+      };
+      setTimeout(poll, 3000);
+    } catch (e) {
+      showToast(e.message || "Import impossible", "error");
+    }
+  };
 
   const loadTaxonomies = async () => {
     setLoading(true);
     try {
-      const data = await api.getTaxonomies(currentTab);
+      const data = currentTab === "publishers" && q.trim()
+        ? await api.getTaxonomies(`publishers&q=${encodeURIComponent(q.trim())}`)
+        : await api.getTaxonomies(currentTab);
       setItems(Array.isArray(data) ? data : []);
     } catch (e) {
       showToast("Erreur lors du chargement des données", "error");
@@ -36,6 +74,11 @@ export default function TaxonomyPage() {
         code: item.code || "",
         description: item.description || item.biographie || "",
         ville: item.ville || "",
+        pays: item.pays || "",
+        adresse1: item.adresse1 || "",
+        adresse2: item.adresse2 || "",
+        code_postal: item.code_postal || "",
+        site_web: item.site_web || "",
         salle: item.salle || "",
         rayon: item.rayon || "",
       });
@@ -46,6 +89,11 @@ export default function TaxonomyPage() {
         code: "",
         description: "",
         ville: "",
+        pays: "Côte d'Ivoire",
+        adresse1: "",
+        adresse2: "",
+        code_postal: "",
+        site_web: "",
         salle: "",
         rayon: "",
       });
@@ -55,12 +103,15 @@ export default function TaxonomyPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const site = String(formData.site_web || "").trim();
+    const data = { ...formData, site_web: site && !/^https?:\/\//i.test(site) ? `https://${site}` : site };
+    if (currentTab !== "publishers") ["pays", "adresse1", "adresse2", "code_postal", "site_web"].forEach((k) => delete data[k]);
     try {
       if (formData.id) {
-        await api.updateTaxonomy(currentTab, formData);
+        await api.updateTaxonomy(currentTab, data);
         showToast("Élément modifié avec succès !", "success");
       } else {
-        await api.createTaxonomy(currentTab, formData);
+        await api.createTaxonomy(currentTab, data);
         showToast("Élément ajouté avec succès !", "success");
       }
       setShowModal(false);
@@ -128,6 +179,32 @@ export default function TaxonomyPage() {
           );
         })}
       </div>
+
+      {currentTab === "publishers" && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <div className="relative w-full max-w-md">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un éditeur ou un pays…"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-navy-800 border border-gray-200 dark:border-navy-700 text-xs text-navy-800 dark:text-white outline-none" />
+          </div>
+          {isAdmin && (
+            <div className="flex items-center gap-3 text-xs">
+              {world?.running ? (
+                <span className="flex items-center gap-2 text-sky-deep dark:text-sky-light font-semibold">
+                  <Loader2 size={14} className="animate-spin" /> Import mondial : {world.pays} ({world.done}/{world.total}) — {world.ajoutes} ajouté(s)
+                </span>
+              ) : (
+                <>
+                  {world?.en_base != null && <span className="text-gray-500">{Number(world.en_base).toLocaleString("fr-FR")} éditeurs en base</span>}
+                  <button onClick={startWorldImport} className="px-4 py-2.5 rounded-xl bg-navy-800 dark:bg-sky-brand text-white font-bold flex items-center gap-2">
+                    <Globe size={15} /> Importer les éditeurs du monde
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Table */}
       <div className="bg-white dark:bg-navy-800 rounded-3xl border border-gray-200 dark:border-navy-700/80 shadow-sm overflow-hidden">
@@ -226,6 +303,26 @@ export default function TaxonomyPage() {
                     ></textarea>
                   </div>
                 </>
+              )}
+
+              {currentTab === "publishers" && (
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    ["adresse1", "Adresse 1", "Rue, immeuble…", 2],
+                    ["adresse2", "Adresse 2", "Boîte postale, complément…", 2],
+                    ["code_postal", "Code postal (CP)", "01 BP 1234", 1],
+                    ["ville", "Ville", "Abidjan", 1],
+                    ["pays", "Pays", "Côte d'Ivoire", 1],
+                    ["site_web", "Site web", "https://…", 1],
+                  ].map(([k, label, ph, span]) => (
+                    <div key={k} className={span === 2 ? "col-span-2" : ""}>
+                      <label className="block font-semibold mb-1">{label}</label>
+                      <input type="text" placeholder={ph} value={formData[k] || ""}
+                        onChange={(e) => setFormData({ ...formData, [k]: e.target.value })}
+                        className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none" />
+                    </div>
+                  ))}
+                </div>
               )}
 
               {currentTab === "locations" && (

@@ -17,6 +17,17 @@ import api from "../../services/api";
 import StatusBadge from "../../components/common/StatusBadge";
 import { showToast } from "../../components/common/Toast";
 import { useAuth } from "../../context/AuthContext";
+import DocumentForm, { EMPTY_DOC } from "../../components/librarian/DocumentForm";
+
+// Les 24 derniers mois, pour consulter les ajouts récents ou plus anciens
+const MOIS = Array.from({ length: 24 }, (_, i) => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - i);
+  const v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const l = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  return { v, l: l.charAt(0).toUpperCase() + l.slice(1) };
+});
 
 const PAGE = 100;
 
@@ -28,27 +39,11 @@ export default function BookManagementPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-  // Modal Doc Add / Edit
-  const [showDocModal, setShowDocModal] = useState(false);
-  const [formData, setFormData] = useState({
-    id: null,
-    titre: "",
-    auteur: "",
-    categorie: "Informatique & Génie Logiciel",
-    couleur: "#101B33",
-    isbn: "",
-    editeur: "",
-    annee: "",
-    langue: "Français",
-    cote: "",
-    localisation: "",
-    resume: "",
-    mots_cles: "",
-    type_document: "livre",
-    nb_pages: "",
-    nb_exemplaires: 1,
-    disponible: 1,
-  });
+  // Formulaire de catalogage (création / modification)
+  const [docForm, setDocForm] = useState(null);
+  // Ajouts par mois : « » = tous, sinon AAAA-MM ; tri récent → ancien ou l'inverse
+  const [mois, setMois] = useState("");
+  const [tri, setTri] = useState("recent");
 
   // Modal Manage Copies (Exemplaires)
   const [copiesModalDoc, setCopiesModalDoc] = useState(null); // Selected document
@@ -64,12 +59,12 @@ export default function BookManagementPage() {
     const t = setTimeout(() => loadDocs(), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+  }, [search, mois, tri]);
 
   const loadDocs = async (more = false) => {
     setLoading(true);
     try {
-      const { items, total: n } = await api.searchDocuments({ q: search.trim(), limit: PAGE, offset: more ? documents.length : 0 });
+      const { items, total: n } = await api.searchDocuments({ q: search.trim(), mois, tri, limit: PAGE, offset: more ? documents.length : 0 });
       setDocuments((prev) => (more ? [...prev, ...items] : items));
       setTotal(n);
     } catch (e) {
@@ -80,71 +75,30 @@ export default function BookManagementPage() {
   };
 
   const openDocModal = async (row = null) => {
+    if (!row) {
+      setDocForm({ ...EMPTY_DOC, categorie: categories[0]?.nom || "" });
+      return;
+    }
     // La liste ne contient qu'un résumé abrégé : on charge la notice complète avant de la modifier
-    let doc = row;
-    if (row) {
-      try {
-        doc = await api.getDocumentById(row.id);
-      } catch (e) {
-        showToast(e.message || "Notice introuvable", "error");
-        return;
-      }
+    try {
+      const doc = await api.getDocumentById(row.id);
+      const clean = Object.fromEntries(Object.keys(EMPTY_DOC).map((k) => [k, doc[k] ?? EMPTY_DOC[k]]));
+      setDocForm({ ...clean, id: doc.id, nb_exemplaires: 1 });
+    } catch (e) {
+      showToast(e.message || "Notice introuvable", "error");
     }
-    if (doc) {
-      setFormData({
-        id: doc.id,
-        titre: doc.titre,
-        auteur: doc.auteur,
-        categorie: doc.categorie || "Informatique & Génie Logiciel",
-        couleur: doc.couleur || "#101B33",
-        isbn: doc.isbn || "",
-        editeur: doc.editeur || "",
-        annee: doc.annee || "",
-        langue: doc.langue || "Français",
-        cote: doc.cote || "",
-        localisation: doc.localisation || "",
-        resume: doc.resume || "",
-        mots_cles: doc.mots_cles || "",
-        type_document: doc.type_document || "livre",
-        nb_pages: doc.nb_pages || "",
-        nb_exemplaires: 1,
-        disponible: doc.disponible ?? 1,
-      });
-    } else {
-      setFormData({
-        id: null,
-        titre: "",
-        auteur: "",
-        categorie: categories[0]?.nom || "Informatique & Génie Logiciel",
-        couleur: "#101B33",
-        isbn: "",
-        editeur: "",
-        annee: new Date().getFullYear(),
-        langue: "Français",
-        cote: "",
-        localisation: "",
-        resume: "",
-        mots_cles: "",
-        type_document: "livre",
-        nb_pages: "",
-        nb_exemplaires: 1,
-        disponible: 1,
-      });
-    }
-    setShowDocModal(true);
   };
 
-  const handleSaveDoc = async (e) => {
-    e.preventDefault();
+  const handleSaveDoc = async (data) => {
     try {
-      if (formData.id) {
-        await api.updateDocument(formData);
-        showToast("Document modifié avec succès !", "success");
+      if (data.id) {
+        await api.updateDocument(data);
+        showToast("Notice modifiée", "success");
       } else {
-        await api.createDocument(formData);
-        showToast("Nouveau document et ses exemplaires créés !", "success");
+        await api.createDocument(data);
+        showToast(`« ${data.titre} » ajouté au catalogue`, "success");
       }
-      setShowDocModal(false);
+      setDocForm(null);
       loadDocs();
     } catch (err) {
       showToast(err.message || "Erreur lors de l'enregistrement", "error");
@@ -240,7 +194,7 @@ export default function BookManagementPage() {
 
       {/* Search and Table */}
       <div className="bg-white dark:bg-navy-800 rounded-3xl border border-gray-200 dark:border-navy-700/80 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-gray-200 dark:border-navy-700 flex items-center justify-between gap-4">
+        <div className="p-6 border-b border-gray-200 dark:border-navy-700 flex flex-wrap items-center justify-between gap-4">
           <div className="relative w-full max-w-md">
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -250,6 +204,18 @@ export default function BookManagementPage() {
               placeholder="Rechercher par titre, auteur, ISBN, cote..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 text-xs text-navy-800 dark:text-white outline-none"
             />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select value={mois} onChange={(e) => setMois(e.target.value)} aria-label="Mois d'ajout"
+              className="px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 text-xs text-navy-800 dark:text-white outline-none">
+              <option value="">Tous les ajouts</option>
+              {MOIS.map((m) => <option key={m.v} value={m.v}>Ajoutés en {m.l}</option>)}
+            </select>
+            <select value={tri} onChange={(e) => setTri(e.target.value)} aria-label="Ordre"
+              className="px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 text-xs text-navy-800 dark:text-white outline-none">
+              <option value="recent">Plus récents d'abord</option>
+              <option value="ancien">Plus anciens d'abord</option>
+            </select>
           </div>
           <span className="text-xs text-gray-500 font-medium">
             {loading ? "Recherche…" : `${total.toLocaleString("fr-FR")} document${total > 1 ? "s" : ""}${search ? " trouvé" + (total > 1 ? "s" : "") : " au catalogue"}`}
@@ -265,6 +231,7 @@ export default function BookManagementPage() {
                 <th className="px-6 py-4">Cote / Rayon</th>
                 <th className="px-6 py-4">Exemplaires</th>
                 <th className="px-6 py-4">Disponibilité</th>
+                <th className="px-6 py-4">Ajouté le</th>
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
@@ -273,6 +240,7 @@ export default function BookManagementPage() {
                 <tr key={d.id} className="hover:bg-gray-50/60 dark:hover:bg-navy-700/30 transition-colors">
                   <td className="px-6 py-4">
                     <p className="font-bold text-navy-800 dark:text-white text-sm">{d.titre}</p>
+                    {d.sous_titre && <p className="text-[11px] text-gray-500 italic">{d.sous_titre}</p>}
                     <p className="text-[11px] text-gray-400">
                       {d.auteur} {d.annee ? `• ${d.annee}` : ""} {d.isbn ? `• ISBN: ${d.isbn}` : ""}
                     </p>
@@ -303,6 +271,9 @@ export default function BookManagementPage() {
                   <td className="px-6 py-4">
                     <StatusBadge status={d.disponible == 1 || (d.copies_disponibles > 0) ? "disponible" : "emprunte"} />
                   </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-gray-500">
+                    {d.date_ajout ? new Date(d.date_ajout).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
+                  </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -331,7 +302,7 @@ export default function BookManagementPage() {
 
           {!loading && filtered.length === 0 && (
             <div className="p-12 text-center text-sm text-gray-500">
-              {search ? `Aucun document ne correspond à « ${search} ».` : "Le catalogue est vide : ajoutez un premier document."}
+              {search ? `Aucun document ne correspond à « ${search} ».` : mois ? "Aucun document ajouté ce mois-là." : "Le catalogue est vide : ajoutez un premier document."}
             </div>
           )}
           {documents.length < total && (
@@ -344,190 +315,8 @@ export default function BookManagementPage() {
         </div>
       </div>
 
-      {/* Modal Add / Edit Document */}
-      {showDocModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-navy-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 border border-gray-200 dark:border-navy-700 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-gray-200 dark:border-navy-700 pb-4">
-              <h2 className="font-display text-xl font-bold text-navy-800 dark:text-white">
-                {formData.id ? "Modifier la Notice Documentaire" : "Créer un Nouvel Ouvrage au Catalogue"}
-              </h2>
-              <button onClick={() => setShowDocModal(false)} className="text-gray-400 hover:text-white p-1">
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveDoc} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Titre de l'ouvrage *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.titre}
-                    onChange={(e) => setFormData({ ...formData, titre: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Auteur principal *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.auteur}
-                    onChange={(e) => setFormData({ ...formData, auteur: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Catégorie *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.categorie}
-                    onChange={(e) => setFormData({ ...formData, categorie: e.target.value })}
-                    placeholder="Ex: Informatique, Droit, Roman..."
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Cote SIGB</label>
-                  <input
-                    type="text"
-                    value={formData.cote}
-                    onChange={(e) => setFormData({ ...formData, cote: e.target.value })}
-                    placeholder="Ex: INF-GL-01"
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Code ISBN</label>
-                  <input
-                    type="text"
-                    value={formData.isbn}
-                    onChange={(e) => setFormData({ ...formData, isbn: e.target.value })}
-                    placeholder="978-..."
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Éditeur</label>
-                  <input
-                    type="text"
-                    value={formData.editeur}
-                    onChange={(e) => setFormData({ ...formData, editeur: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Année d'édition</label>
-                  <input
-                    type="number"
-                    value={formData.annee}
-                    onChange={(e) => setFormData({ ...formData, annee: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Localisation (Rayon / Étagère)</label>
-                  <input
-                    type="text"
-                    value={formData.localisation}
-                    onChange={(e) => setFormData({ ...formData, localisation: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Couleur de tranche</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={formData.couleur}
-                      onChange={(e) => setFormData({ ...formData, couleur: e.target.value })}
-                      className="w-10 h-10 rounded-lg cursor-pointer bg-transparent"
-                    />
-                    <span className="font-mono text-xs">{formData.couleur}</span>
-                  </div>
-                </div>
-                {!formData.id && (
-                  <div>
-                    <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                      Exemplaires initiaux à créer
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={formData.nb_exemplaires}
-                      onChange={(e) => setFormData({ ...formData, nb_exemplaires: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none font-bold"
-                    />
-                  </div>
-                )}
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Type de document</label>
-                  <select
-                    value={formData.type_document}
-                    onChange={(e) => setFormData({ ...formData, type_document: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                  >
-                    <option value="livre">Livre / Manuel</option>
-                    <option value="memoire">Mémoire</option>
-                    <option value="these">Thèse</option>
-                    <option value="revue">Revue</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Résumé complet</label>
-                <textarea
-                  rows="3"
-                  value={formData.resume}
-                  onChange={(e) => setFormData({ ...formData, resume: e.target.value })}
-                  placeholder="Présentation synthétique de l'ouvrage..."
-                  className="w-full p-3 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                ></textarea>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">Mots-clés (séparés par des virgules)</label>
-                <input
-                  type="text"
-                  value={formData.mots_cles}
-                  onChange={(e) => setFormData({ ...formData, mots_cles: e.target.value })}
-                  placeholder="génie logiciel, architecture, react..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200 dark:border-navy-700">
-                <button
-                  type="button"
-                  onClick={() => setShowDocModal(false)}
-                  className="px-5 py-2.5 rounded-xl font-semibold bg-gray-100 dark:bg-navy-700 text-gray-600 dark:text-gray-300"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 rounded-xl font-bold bg-sky-brand hover:bg-sky-deep text-white shadow-md transition-all"
-                >
-                  Enregistrer
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {docForm && (
+        <DocumentForm initial={docForm} categories={categories} onCancel={() => setDocForm(null)} onSubmit={handleSaveDoc} />
       )}
 
       {/* Modal Manage Copies (Exemplaires multiples) */}
