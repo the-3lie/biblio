@@ -113,8 +113,14 @@ h1, h2, h3, .font-display {
 }
 
 /* Transition d'entrée de page */
+/* Opacité seule : une transformation (translate) conservée après l'animation ferait des
+   fenêtres « position: fixed » des enfants de la page au lieu de l'écran (formulaires invisibles). */
+@keyframes page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .page-transition {
-  animation: fade-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: page-in 0.35s ease-out;
 }
 
 /* Apparition au défilement (voir components/common/Reveal.jsx) */

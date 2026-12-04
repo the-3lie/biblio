@@ -39,3 +39,44 @@ BEGIN
          CASE WHEN n = 1 THEN 'bon' ELSE 'neuf' END, 'disponible'
   FROM documents d CROSS JOIN generate_series(1, 2) AS n;
 END $$;
+
+-- Mémoires fictifs de démonstration (jamais chargés en production)
+INSERT INTO digital_resources (titre, auteur, directeur_recherche, filiere, cycle, annee_academique, session_soutenance, note_mention, resume, mots_cles, fichier_path, telechargeable)
+SELECT v.* FROM (VALUES
+(
+  'Conception et sécurisation d''une plateforme de vote électronique universitaire basée sur la cryptographie asymétrique',
+  'KONE Abdoulaye', 'Dr. KOUAME Konan (Maître de Conférences)', 'Informatique & Génie Logiciel', 'Master', '2023-2024',
+  'Session de Septembre 2024', 'Mention Très Bien (17.5/20)',
+  'Ce mémoire propose une architecture complète et résiliente pour organiser les élections étudiantes et délibérations académiques de l''IUA avec intégrité cryptographique, anonymat des votes et auditabilité sans tiers de confiance.',
+  'vote électronique, cryptographie, sécurité des systèmes, react, api rest, audit', NULL::varchar, 1::smallint
+),
+(
+  'Mise en place d''un SOC (Security Operations Center) et détection d''intrusions par Machine Learning au sein d''un réseau universitaire',
+  'TOURE Fatoumata', 'Pr. DIABATE Sékou', 'Réseaux & Cybersécurité', 'Master', '2023-2024',
+  'Session de Juillet 2024', 'Mention Très Bien avec Félicitations (18.5/20)',
+  'Étude approfondie de la cartographie des vulnérabilités de l''infrastructure informatique d''une université, déploiement d''un SIEM Wazuh couplé à un classifieur de trafic anormal pour neutraliser les attaques DDoS et exfiltrations.',
+  'cybersécurité, SOC, SIEM, machine learning, IDS/IPS, réseau campus', NULL, 1
+),
+(
+  'Le cadre juridique de la protection des données personnelles à l''ère de l''IA dans l''espace OHADA et en Côte d''Ivoire',
+  'BAMBA Mariam', 'Dr. N''GUESSAN Yao (Agrégé des Facultés de Droit)', 'Droit Privé & Droit des Affaires', 'Master', '2022-2023',
+  'Session de Décembre 2023', 'Mention Très Bien (17/20)',
+  'Analyse comparative de la loi ivoirienne n° 2013-450 et des directives internationales face aux défis soulevés par les algorithmes prédictifs et les modèles de langage dans les entreprises et services bancaires.',
+  'protection des données, droit ohada, rgpd, conformité juridique, intelligence artificielle', NULL, 1
+),
+(
+  'Transformation digitale et résilience financière des banques de détail face à la concurrence des FinTechs dans l''UEMOA',
+  'YAO Kouamé Jean-Christophe', 'Pr. CISSE Mamadou', 'Finance, Banque & Assurance', 'Master', '2023-2024',
+  'Session de Septembre 2024', 'Mention Bien (15.5/20)',
+  'Évaluation économétrique de l''adoption des services de mobile banking et des néobanques sur la rentabilité (ROA/ROE) et le taux de bancarisation des populations actives en Afrique de l''Ouest.',
+  'fintech, mobile banking, inclusion financière, uemoa, rentabilité bancaire, bceao', NULL, 1
+),
+(
+  'Optimisation de l''expérience utilisateur (UX/UI) et son impact sur la fidélisation des utilisateurs d''applications EdTech',
+  'DIALLO Amadou', 'Mme KOFFI Patricia', 'Marketing, Commerce & Communication', 'Licence', '2023-2024',
+  'Session de Juin 2024', 'Mention Très Bien (16.5/20)',
+  'Enquête empirique auprès de 500 étudiants de l''IUA analysant les leviers d''ergonomie cognitive, le responsive design et la gamification pour accroître l''assiduité sur les plateformes de e-learning.',
+  'UX/UI, e-learning, ergonomie cognitive, fidélisation, marketing digital', NULL, 1
+)
+) AS v(titre, auteur, directeur_recherche, filiere, cycle, annee_academique, session_soutenance, note_mention, resume, mots_cles, fichier_path, telechargeable)
+WHERE NOT EXISTS (SELECT 1 FROM digital_resources d WHERE d.titre = v.titre);

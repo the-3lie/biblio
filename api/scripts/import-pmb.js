@@ -354,6 +354,8 @@ try {
           role: "adherent",
           statut,
           date_creation: nullDate(u.empr_creation) || nullDate(u.empr_date_adhesion) || NOW,
+          // Les mots de passe PMB sont souvent faibles (année de naissance, matricule) : à changer à la 1re connexion
+          mdp_provisoire: 1,
         },
       });
     }
@@ -364,7 +366,7 @@ try {
     }
     const userIds = await reserveIds(t, "users", newUsers.length);
     newUsers.forEach((u, i) => (u.id = userIds[i]));
-    await bulkInsert(t, "users", ["id", "nom", "prenom", "email", "telephone", "matricule", "filiere", "role", "statut", "mot_de_passe", "date_creation"],
+    await bulkInsert(t, "users", ["id", "nom", "prenom", "email", "telephone", "matricule", "filiere", "role", "statut", "mot_de_passe", "date_creation", "mdp_provisoire"],
       newUsers.map((u) => ({ id: u.id, ...u.row })), 300);
     await saveMap("lecteur", [...newUsers.map((u) => [u.pmb, u.id]), ...merged]);
     const userMap = await mapped("lecteur");
@@ -422,6 +424,11 @@ try {
       loans.map((l) => ({ id: l.id, ...l.row })), 500);
     await t.run("UPDATE loans SET statut = 'en_retard' WHERE statut = 'en_cours' AND date_retour_prevue < app_now()");
     await saveMap("pret", loans.filter((l) => !l.archive).map((l) => [l.pmb, l.id]));
+    // Exemplaires déjà présents (catalogue importé avant) mais sortis dans PMB : statut « emprunté »
+    await t.run(
+      `UPDATE document_copies SET statut = 'emprunte'
+       WHERE id IN (SELECT copy_id FROM loans WHERE statut IN ('en_cours','en_retard') AND copy_id IS NOT NULL) AND statut = 'disponible'`
+    );
     await saveMap("pret_archive", loans.filter((l) => l.archive).map((l) => [l.pmb, l.id]));
 
     // ------------------------------------------------ Réservations
@@ -577,7 +584,7 @@ try {
     log(`Durée : ${Math.round((Date.now() - started) / 1000)} s`);
     if (DRY_RUN) throw Object.assign(new Error("ESSAI"), { dryRun: true });
   });
-  if (!DRY_RUN) log("Reprise enregistrée. Les lecteurs se connectent avec leur code-barres PMB (matricule) et leur mot de passe de l'ancien portail.");
+  if (!DRY_RUN) log("Reprise enregistrée. Les lecteurs se connectent avec leur code-barres PMB (matricule) et leur mot de passe de l'ancien portail, qu'ils doivent changer à la première connexion.");
 } catch (e) {
   if (!e.dryRun) {
     console.error("\n✘ Reprise interrompue, rien n'a été enregistré :", e.message);

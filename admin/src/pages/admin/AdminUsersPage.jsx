@@ -354,11 +354,15 @@ export default function AdminUsersPage() {
                 <input
                   type={isReaderRole(formData.role) ? "text" : "password"}
                   required={!formData.id}
-                  placeholder={isReaderRole(formData.role) ? "Ex: iua1234" : "••••••••"}
+                  placeholder={isReaderRole(formData.role) ? "Ex: Lecture2026" : "••••••••"}
                   value={formData.mot_de_passe}
                   onChange={(e) => setFormData({ ...formData, mot_de_passe: e.target.value })}
+                  minLength={8}
+                  pattern="(?=.*[A-Za-zÀ-ÿ])(?=.*\d).{8,}"
+                  title="8 caractères minimum, dont une lettre et un chiffre"
                   className="w-full px-3 py-2.5 rounded-xl bg-gray-50 dark:bg-navy-900 border border-gray-200 dark:border-navy-700 outline-none font-mono"
                 />
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">8 caractères minimum, dont une lettre et un chiffre.</p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-gray-200 dark:border-navy-700">

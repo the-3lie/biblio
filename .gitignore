@@ -11,3 +11,6 @@ etudiant/.expo/
 *.keystore
 *.jks
 secrets-github.txt
+
+# Exports de données personnelles (reprises PMB)
+pmb-*-neon.sql

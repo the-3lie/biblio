@@ -88,14 +88,14 @@ function docFields(d, forUpdate = false) {
     couleur: safeColor(d.couleur),
     isbn: str(d.isbn),
     editeur: str(d.editeur),
-    annee: int(d.annee, 2024),
+    annee: d.annee === "" || d.annee == null ? null : int(d.annee, null),
     langue: str(d.langue, "Français").slice(0, 50) || "Français",
     cote: str(d.cote),
-    localisation: str(d.localisation, forUpdate ? "" : "Rayon B — Étagère 4"),
+    localisation: str(d.localisation),
     resume: str(d.resume),
     mots_cles: str(d.mots_cles),
     type_document: TYPES_DOC.includes(d.type_document) ? d.type_document : "livre",
-    nb_pages: int(d.nb_pages, 250),
+    nb_pages: d.nb_pages === "" || d.nb_pages == null ? null : int(d.nb_pages, null),
     couverture_url: safeLink(d.couverture_url, "documents|photos"),
   };
 }
